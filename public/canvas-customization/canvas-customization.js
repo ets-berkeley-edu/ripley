@@ -945,7 +945,7 @@ addCourseRetentionPolicyBanner();
       '  <div>',
       '    <a href="https://rtl.berkeley.edu/services-programs/bcourses/bcourses-data-use-and-analytics" target="_blank">Data Use &amp; Analytics</a>',
       '    <a href="http://teaching.berkeley.edu/berkeley-honor-code" target="_blank">UC Berkeley Honor Code</a>',
-      '    <a href="https://asuc.org/resources/" target="_blank">Student Resources</a>',
+      '    <a href="https://supportal.berkeley.edu/home" target="_blank">Student Resources</a>',
       '  </div>',
       '</div>'
     ].join('');
