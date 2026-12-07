@@ -1,7 +1,6 @@
 {
   "compilerOptions": {
     "allowJs": true,
-    "baseUrl": ".",
     "esModuleInterop": true,
     "experimentalDecorators": true,
     "importHelpers": true,
@@ -14,12 +13,12 @@
       "scripthost"
     ],
     "module": "esnext",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "noEmit": true,
     "noImplicitAny": false,
     "paths": {
       "@/*": [
-        "src/*"
+        "./src/*"
       ]
     },
     "removeComments": true,

@@ -74,7 +74,7 @@ export function getSections(
 }
 
 export function getArchivalStatuses() {
-  return utils.get('/api/canvas_site/archival_status')
+  return utils.get<any[]>('/api/canvas_site/archival_status')
 }
 
 export function updateArchivalStatusOptOut(canvasSiteId: number, optedOut: boolean) {

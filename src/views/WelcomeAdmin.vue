@@ -264,7 +264,7 @@ const editJob = ref()
 const editJobDialog = ref(false)
 const isDryRun = ref(false)
 const jobHistory = ref()
-const jobSchedule = ref()
+const jobSchedule = ref<{jobs: any[]}>()
 const latestJob = computed(() => {
   let description: string = ''
   let icon: string | undefined = undefined
@@ -334,7 +334,7 @@ const runJob = job => {
     startedAt: moment()
   })
   startJob(job.key, {isDryRun: isDryRun.value}).then(() => {})
-  const jobName = find(jobSchedule.value.jobs, ['key', job.key]).name
+  const jobName = find(jobSchedule.value!.jobs, ['key', job.key]).name
   // eslint-disable-next-line no-console
   console.log(`TODO: this.snackbarOpen(${jobName} job started)`)
 }
@@ -357,7 +357,7 @@ const scheduleEditSave = () => {
     editJob.value.schedule.type,
     editJob.value.schedule.value
   ).then(() => {
-    const match = find(jobSchedule.value.jobs, ['id', editJob.value.id])
+    const match = find(jobSchedule.value!.jobs, ['id', editJob.value.id])
     match.schedule = editJob.value.schedule
     editJob.value = undefined
     editJobDialog.value = false

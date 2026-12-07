@@ -25,7 +25,7 @@ ENHANCEMENTS, OR MODIFICATIONS.
 
 from unittest import mock
 
-from moto import mock_s3
+from moto import mock_aws
 import requests_mock
 from ripley.jobs.add_guest_users_job import AddGuestUsersJob
 from tests.util import mock_s3_bucket, read_s3_csv, register_canvas_uris
@@ -33,7 +33,7 @@ from tests.util import mock_s3_bucket, read_s3_csv, register_canvas_uris
 
 class TestAddGuestUsersJob:
 
-    @mock_s3
+    @mock_aws
     @mock.patch('ldap3.Connection')
     def test_job_run(self, mock_connection, app):
         with requests_mock.Mocker() as m:

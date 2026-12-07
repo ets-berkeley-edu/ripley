@@ -6,7 +6,7 @@ export function getJobHistory() {
 }
 
 export function getJobSchedule() {
-  return utils.get('/api/job/schedule', true)
+  return utils.get<{jobs: any[]}>('/api/job/schedule', true)
 }
 
 export function getLastSuccessfulRun(jobKey: string) {

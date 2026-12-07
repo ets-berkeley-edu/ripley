@@ -3,8 +3,8 @@ version: 0.2
 phases:
   install:
     runtime-versions:
-      nodejs: 20
-      python: 3.11
+      nodejs: 24
+      python: 3.15
     commands:
       - npm install
 

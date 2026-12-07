@@ -46,11 +46,16 @@ def hypersleep(app):
 
 @contextmanager
 def mock_s3_bucket(app):
-    with moto.mock_s3():
+    with moto.mock_aws():
         bucket = app.config['AWS_S3_BUCKET']
         s3 = boto3.resource('s3', app.config['AWS_S3_REGION'])
         bucket = s3.create_bucket(Bucket=bucket, CreateBucketConfiguration={'LocationConstraint': app.config['AWS_S3_REGION']})
-        yield s3
+        try:
+            yield s3
+        finally:
+            # moto 5 mocks share state across nested contexts, so remove the bucket to keep tests isolated.
+            bucket.objects.all().delete()
+            bucket.delete()
 
 
 @contextmanager

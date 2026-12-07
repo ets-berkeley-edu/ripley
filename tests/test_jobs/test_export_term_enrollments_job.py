@@ -24,7 +24,7 @@ ENHANCEMENTS, OR MODIFICATIONS.
 """
 import csv
 
-from moto import mock_s3
+from moto import mock_aws
 import requests_mock
 from ripley.externals.s3 import find_last_dated_csvs, stream_object_text
 from ripley.jobs.export_term_enrollments_job import ExportTermEnrollmentsJob
@@ -33,7 +33,7 @@ from tests.util import mock_s3_bucket, register_canvas_uris
 
 class TestExportTermEnrollmentsJob:
 
-    @mock_s3
+    @mock_aws
     def test_job_run(self, app):
         with requests_mock.Mocker() as m:
             register_canvas_uris(app, {

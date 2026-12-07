@@ -403,7 +403,7 @@ const loadSectionTerms = sectionTerms => {
 const preloadGrades = type => {
   filenameDownloaded.value = null
   selectedType.value = type
-  alertScreenReader('Preparing E-Grades for download.', 'assertive')
+  alertScreenReader('Preparing E-Grades for download.', false, 'assertive')
   appState.value = 'loading'
   jobStatus.value = 'started'
   iframeScrollToTop()

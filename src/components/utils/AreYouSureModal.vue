@@ -57,7 +57,9 @@
 </template>
 
 <script lang="ts" setup>
-import {ref, watch} from 'vue'
+import {PropType, ref, watch} from 'vue'
+
+type ButtonVariant = 'flat' | 'text' | 'outlined' | 'plain' | 'elevated' | 'tonal'
 import ProgressButton from '@/components/utils/ProgressButton.vue'
 import {putFocusNextTick} from '@/utils'
 
@@ -82,7 +84,7 @@ const props = defineProps({
     required: false
   },
   cancelButtonVariant: {
-    type: String,
+    type: String as PropType<ButtonVariant>,
     required: false,
     default: 'text'
   },
@@ -92,7 +94,7 @@ const props = defineProps({
     default: 'primary'
   },
   confirmButtonVariant: {
-    type: String,
+    type: String as PropType<ButtonVariant>,
     required: false,
     default: 'flat'
   },

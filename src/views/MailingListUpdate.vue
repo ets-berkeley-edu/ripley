@@ -289,7 +289,7 @@ onMounted(() => {
 })
 
 const cancel = () => {
-  alertScreenReader('Canceled. Nothing saved.', 'assertive')
+  alertScreenReader('Canceled. Nothing saved.', false, 'assertive')
   nextTick(router.push({path: '/mailing_list/select_course'}))
 }
 

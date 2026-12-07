@@ -1,11 +1,13 @@
 dist: jammy
 sudo: required
 language: python
-python: "3.11"
+# Travis has no 3.15 binary yet (latest in its archive is 3.14), so CI tests on 3.14 while deploys target 3.15.
+# Consider GitHub Actions (actions/setup-python) to test on the deployed version.
+python: "3.14"
 
 before_install:
   - cd ${TRAVIS_BUILD_DIR}
-  - nvm install 20
+  - nvm install 24
 
 install:
   - npm install

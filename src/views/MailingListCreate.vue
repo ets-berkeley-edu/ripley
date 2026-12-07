@@ -193,7 +193,7 @@ onMounted(() => {
 })
 
 const cancel = () => {
-  alertScreenReader('Canceled. Nothing saved.', 'assertive')
+  alertScreenReader('Canceled. Nothing saved.', false, 'assertive')
   nextTick(router.push({path: '/mailing_list/select_course'}))
 }
 
@@ -211,13 +211,13 @@ const create = () => {
       !isAdminToolMode.value
     ).then(
       data => {
-        alertScreenReader('The mailing list has been created. To add members, click the "Update Memberships" button below.', 'assertive')
+        alertScreenReader('The mailing list has been created. To add members, click the "Update Memberships" button below.', false, 'assertive')
         error.value = null
         mailingListStore.setMailingList(data)
         nextTick(goToNextPage())
       },
       e => {
-        alertScreenReader('Error.', 'assertive')
+        alertScreenReader('Error.', false, 'assertive')
         error.value = e
       }
     ).finally(() => {

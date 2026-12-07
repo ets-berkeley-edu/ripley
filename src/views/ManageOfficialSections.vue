@@ -245,7 +245,7 @@ const jobStatus = ref()
 const jobStatusMessage = ref('')
 const router = useRouter()
 
-const allSections = computed<Section[]>(() => {
+const allSections = computed<SectionEdit[]>(() => {
   return flatMap(courseSemesterClasses.value, c => c.sections)
 })
 
@@ -297,7 +297,7 @@ const availableSectionsTableCaption = (course: Course<SectionEdit>) => {
 const cancel = () => {
   unstageAll()
   changeWorkflowStep('preview')
-  alertScreenReader('Canceled. Nothing saved.', 'assertive')
+  alertScreenReader('Canceled. Nothing saved.', false, 'assertive')
 }
 
 const changeWorkflowStep = (step: string) => {
@@ -482,10 +482,10 @@ const trackSectionUpdateJob = () => {
         if (!(includes(['started', 'queued'], jobStatus.value))) {
           clearInterval(exportTimer.value)
           if (jobStatus.value === 'finished') {
-            alertScreenReader('Success.', 'assertive')
+            alertScreenReader('Success.', false, 'assertive')
             jobStatusMessage.value = 'The sections in this course site have been updated successfully.'
           } else {
-            alertScreenReader('Error', 'assertive')
+            alertScreenReader('Error', false, 'assertive')
             jobStatusMessage.value = 'An error has occurred with your request. Please try again or contact bCourses support.'
           }
           fetchFeed()
@@ -494,7 +494,7 @@ const trackSectionUpdateJob = () => {
     ).catch(
       () => {
         changeWorkflowStep('preview')
-        alertScreenReader('Error.', 'assertive')
+        alertScreenReader('Error.', false, 'assertive')
         jobStatus.value = 'error'
         jobStatusMessage.value = 'An error has occurred with your request. Please try again or contact bCourses support.'
         clearInterval(exportTimer.value)

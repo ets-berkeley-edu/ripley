@@ -81,7 +81,7 @@ def to_percentage(count, total):
 
 
 def utc_now():
-    return datetime.utcnow().replace(tzinfo=pytz.utc)
+    return datetime.now(pytz.utc)
 
 
 def get_eb_environment():

@@ -22,7 +22,7 @@ SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED HEREUNDER IS PROVIDED
 "AS IS". REGENTS HAS NO OBLIGATION TO PROVIDE MAINTENANCE, SUPPORT, UPDATES,
 ENHANCEMENTS, OR MODIFICATIONS.
 """
-import datetime
+import datetime as dt
 import json
 import traceback
 
@@ -103,7 +103,7 @@ def register_routes(app):  # noqa: C901, PLR0915
     @app.before_request
     def before_request():
         session.permanent = True
-        app.permanent_session_lifetime = datetime.timedelta(minutes=app.config['INACTIVE_SESSION_LIFETIME'])
+        app.permanent_session_lifetime = dt.timedelta(minutes=app.config['INACTIVE_SESSION_LIFETIME'])
         session.modified = True
 
     @app.after_request

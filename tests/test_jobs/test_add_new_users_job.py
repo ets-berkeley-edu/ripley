@@ -23,7 +23,7 @@ SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED HEREUNDER IS PROVIDED
 ENHANCEMENTS, OR MODIFICATIONS.
 """
 
-from moto import mock_s3
+from moto import mock_aws
 import requests_mock
 from ripley.jobs.add_new_users_job import AddNewUsersJob
 from tests.util import mock_s3_bucket, override_config, read_s3_csv, register_canvas_uris
@@ -31,7 +31,7 @@ from tests.util import mock_s3_bucket, override_config, read_s3_csv, register_ca
 
 class TestAddNewUsersJob:
 
-    @mock_s3
+    @mock_aws
     def test_job_run(self, app):
         with requests_mock.Mocker() as m:
             register_canvas_uris(app, {
