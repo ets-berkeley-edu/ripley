@@ -23,7 +23,7 @@ SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED HEREUNDER IS PROVIDED
 ENHANCEMENTS, OR MODIFICATIONS.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 import os
 import secrets
 import signal
@@ -32,7 +32,7 @@ import time
 from flask import current_app as app
 import redis
 from ripley.externals.redis import get_url as get_redis_url
-from rq import Connection, Queue, Worker
+from rq import Queue, Worker
 from rq.command import send_shutdown_command
 
 
@@ -51,15 +51,15 @@ class Xenomorph:
         workers = Worker.all(redis_conn)
         live_worker = next(
             (w for w in workers if w.pid and w.last_heartbeat
-                and (datetime.now() - w.last_heartbeat).seconds < (app.config['XENOMORPH_HEARTBEAT_SECONDS'] + 15)),
+                and (datetime.now(UTC) - w.last_heartbeat).seconds < (app.config['XENOMORPH_HEARTBEAT_SECONDS'] + 15)),
             False,
         )
         return bool(live_worker)
 
     def start_worker(self, name='xenomorph'):
         redis_conn = self.get_redis_conn()
-        with Connection(redis_conn), app.app_context():
-            q = Queue()
+        with app.app_context():
+            q = Queue(connection=redis_conn)
             # Shut down existing worker, if running.
             send_shutdown_command(redis_conn, name)
             w = Worker(
@@ -67,7 +67,7 @@ class Xenomorph:
                 connection=redis_conn,
                 name=name,
                 work_horse_killed_handler=self.work_horse_killed_handler,
-                default_worker_ttl=app.config['XENOMORPH_HEARTBEAT_SECONDS'],
+                worker_ttl=app.config['XENOMORPH_HEARTBEAT_SECONDS'],
             )
             _log_xenomorph_start()
             w.work(
@@ -78,30 +78,29 @@ class Xenomorph:
 
     def stop_workers(self):
         redis_conn = self.get_redis_conn()
-        with Connection(redis_conn):
-            worker_count = Worker.count(redis_conn)
-            app.logger.info(f'{worker_count} existing worker(s) need to be shut down.')
-            wait_seconds = 10
-            workers = Worker.all(redis_conn)
-            for w in workers:
-                self.request_stop(redis_conn, w)
+        worker_count = Worker.count(redis_conn)
+        app.logger.info(f'{worker_count} existing worker(s) need to be shut down.')
+        wait_seconds = 10
+        workers = Worker.all(redis_conn)
+        for w in workers:
+            self.request_stop(redis_conn, w)
 
-            # Wait for worker to gracefully shut down.
-            time.sleep(wait_seconds)
+        # Wait for worker to gracefully shut down.
+        time.sleep(wait_seconds)
 
-            workers = Worker.all(redis_conn)
-            # Any remaining workers, kill 'em.
-            for w in workers:
-                if w.pid:
-                    app.logger.info(f'Existing worker (PID {w.pid}) did not stop when asked.')
-                    try:
-                        os.kill(w.pid, signal.SIGINT)
-                    except ProcessLookupError:
-                        app.logger.info(f'Failed to find a process under PID {w.pid}.')
-                    w.teardown()
-                else:
-                    # A worker without a PID is incapable of doing any work and needs to be taken off the payroll.
-                    w.teardown()
+        workers = Worker.all(redis_conn)
+        # Any remaining workers, kill 'em.
+        for w in workers:
+            if w.pid:
+                app.logger.info(f'Existing worker (PID {w.pid}) did not stop when asked.')
+                try:
+                    os.kill(w.pid, signal.SIGINT)
+                except ProcessLookupError:
+                    app.logger.info(f'Failed to find a process under PID {w.pid}.')
+                w.teardown()
+            else:
+                # A worker without a PID is incapable of doing any work and needs to be taken off the payroll.
+                w.teardown()
 
     def get_redis_conn(self):
         return redis.from_url(self.redis_url)
