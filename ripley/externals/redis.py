@@ -22,7 +22,7 @@ SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED HEREUNDER IS PROVIDED
 "AS IS". REGENTS HAS NO OBLIGATION TO PROVIDE MAINTENANCE, SUPPORT, UPDATES,
 ENHANCEMENTS, OR MODIFICATIONS.
 """
-from datetime import datetime
+from datetime import UTC, datetime
 import json
 
 from fakeredis import FakeStrictRedis
@@ -136,12 +136,17 @@ def redis_status():
     }
 
 
+def _current_job_working_time(worker):
+    job = worker.get_current_job()
+    return (datetime.now(UTC) - job.started_at).total_seconds() if job and job.started_at else 0
+
+
 def _worker_to_api_json(worker):
     return {
-        'currentJobWorkingTime': worker.current_job_working_time,
+        'currentJobWorkingTime': _current_job_working_time(worker),
         'failedJobCount': worker.failed_job_count,
         'lastHeartbeat': worker.last_heartbeat and worker.last_heartbeat.strftime('%Y-%m-%dT%H:%M:%S'),
-        'lastHeartbeatSecondsAgo': worker.last_heartbeat and ((datetime.now() - worker.last_heartbeat).seconds),
+        'lastHeartbeatSecondsAgo': worker.last_heartbeat and ((datetime.now(UTC) - worker.last_heartbeat).seconds),
         'name': worker.name,
         'pid': worker.pid,
         'state': worker.get_state(),
