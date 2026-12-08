@@ -27,7 +27,7 @@ import json
 import os
 
 from flask_login import logout_user
-from moto import mock_sts
+from moto import mock_aws
 import pytest
 from ripley import std_commit
 import ripley.factory
@@ -149,9 +149,10 @@ def fake_loch(app):
 @pytest.fixture(scope='session', autouse=True)
 def fake_sts(app):
     """Fake the AWS security token service that BOA relies on to deliver S3 content."""
-    mock_sts().start()
+    mock = mock_aws()
+    mock.start()
     yield
-    mock_sts().stop()
+    mock.stop()
 
 
 class TempJob(BaseJob):

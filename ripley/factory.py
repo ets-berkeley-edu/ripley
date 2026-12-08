@@ -32,7 +32,7 @@ from ripley.externals.redis import get_redis_conn, get_url
 from ripley.jobs.background_job_manager import BackgroundJobManager
 from ripley.logger import initialize_logger
 from ripley.routes import register_routes
-from rq import Connection, Queue
+from rq import Queue
 
 
 background_job_manager = BackgroundJobManager()
@@ -61,8 +61,7 @@ def create_app(routes=True, jobs=True, logging_location=None):
 def _initialize_queue(app):
     global q
     redis_conn = get_redis_conn(app)
-    with Connection(redis_conn):
-        q = Queue(is_async=app.config['REDIS_QUEUE_IS_ASYNC'], default_timeout=600)
+    q = Queue(connection=redis_conn, is_async=app.config['REDIS_QUEUE_IS_ASYNC'], default_timeout=600)
 
 
 def _register_jobs(app):

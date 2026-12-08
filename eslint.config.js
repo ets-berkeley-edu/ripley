@@ -6,6 +6,7 @@ import {configureVueProject, defineConfigWithVueTs, vueTsConfigs} from '@vue/esl
 import globals from 'globals'
 import js from '@eslint/js'
 import pluginVue from 'eslint-plugin-vue'
+import pluginVueScopedCss from 'eslint-plugin-vue-scoped-css'
 import parser from 'vue-eslint-parser'
 import * as tsParser from '@typescript-eslint/parser'
 
@@ -28,6 +29,7 @@ configureVueProject({
 export default [
   ...defineConfigWithVueTs(
     pluginVue.configs['flat/recommended'],
+    pluginVueScopedCss.configs['flat/recommended'],
     vueTsConfigs.recommended
   ),
   ...compat.extends(
@@ -36,7 +38,6 @@ export default [
     'plugin:import/errors',
     'plugin:import/typescript',
     'plugin:import/warnings',
-    'plugin:vue-scoped-css/vue3-recommended',
     'plugin:vue/recommended'
   ),
   includeIgnoreFile(path.resolve(__dirname, '.gitignore')),

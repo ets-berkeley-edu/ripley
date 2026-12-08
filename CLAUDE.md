@@ -89,4 +89,4 @@ The app supports three auth mechanisms: CAS (standard web login), LTI 1.3 (launc
 
 ## Python style
 
-Ruff is configured in `ruff.toml` targeting Python 3.11 with line length 150. Run `tox -e lint-py` before committing Python changes.
+Ruff is configured in `ruff.toml` targeting Python 3.15 with line length 150. Run `tox -e lint-py` before committing Python changes.

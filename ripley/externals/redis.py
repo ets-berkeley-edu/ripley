@@ -30,7 +30,7 @@ from flask import current_app as app
 import redis
 from ripley import skip_when_pytest
 from ripley.api.errors import InternalServerError
-from rq import Connection, Queue, Worker
+from rq import Queue, Worker
 from rq.job import Job
 
 
@@ -73,17 +73,15 @@ def enqueue(func, args):
     get_redis_conn(app)
     status = redis_status()
     if not status['redis']:
-        app.logger.exception(f'Redis queue is unavailable. Status: {status}')
+        app.logger.error(f'Redis queue is unavailable. Status: {status}')
         return False
     if not len(status['workers']) and q.is_async:
         raise InternalServerError('No Redis workers found.')
-    with Connection(redis_conn):
-        job = q.enqueue(
-            f=func,
-            args=args,
-            ttl=app.config['REDIS_RQ_JOB_TTL'],
-        )
-        return job
+    return q.enqueue(
+        f=func,
+        args=args,
+        ttl=app.config['REDIS_RQ_JOB_TTL'],
+    )
 
 
 def flushdb():

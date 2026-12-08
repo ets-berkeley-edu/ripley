@@ -461,7 +461,7 @@ const trackBackgroundJob = () => {
               window.location.href = response.jobData.courseSiteUrl
             }
           } else {
-            alertScreenReader('Error.', 'assertive')
+            alertScreenReader('Error.', false, 'assertive')
             currentWorkflowStep.value = null
             jobStatus.value = 'error'
             warning.value = 'An error has occurred with your request. Please try again or contact bCourses support.'
@@ -471,7 +471,7 @@ const trackBackgroundJob = () => {
       }
     ).catch(
       () => {
-        alertScreenReader('Error.', 'assertive')
+        alertScreenReader('Error.', false, 'assertive')
         currentWorkflowStep.value = null
         jobStatus.value = 'error'
         warning.value = 'An error has occurred with your request. Please try again or contact bCourses support.'

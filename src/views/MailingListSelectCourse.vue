@@ -96,11 +96,11 @@ const proceed = () => {
     getMailingList(canvasSiteId.value).then(
       data => {
         if (data) {
-          alertScreenReader('Mailing list found.', 'assertive')
+          alertScreenReader('Mailing list found.', false, 'assertive')
           mailingListStore.setMailingList(data)
           router.push('/mailing_list/update')
         } else {
-          alertScreenReader('No mailing list found.', 'assertive')
+          alertScreenReader('No mailing list found.', false, 'assertive')
           nextTick(() => router.push(`/mailing_list/create/${canvasSiteId.value}`))
         }
       },

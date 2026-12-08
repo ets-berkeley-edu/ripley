@@ -20,7 +20,7 @@ line-length = 150
 indent-width = 4
 
 # Python version
-target-version = "py311"
+target-version = "py315"
 
 [lint]
 select = ['ALL']
@@ -35,7 +35,7 @@ select = ['ALL']
 # Rules to ignore
 ignore = [
     "ANN", "ARG001", "ARG002", "ARG004", "B006", "B007", "B012", "B020", "B023", "B904", "B905", "BLE001", "C401",
-    "C402", "C403", "C414", "C416", "D10", "D212", "D213", "DTZ", "EM101", "EM102", "ERA001", "FBT002", "FBT003",
+    "C402", "C403", "C414", "C416", "CPY001", "D10", "D212", "D213", "DTZ", "EM101", "EM102", "ERA001", "FBT002", "FBT003",
     "FIX002", "FLY002", "G003", "G004", "I001", "INP001", "LOG009", "PERF102", "PERF401", "PIE800", "PLC0206", "PLC0415",
     "PLC1802", "PLR1704", "PLR2004", "PLR5501", "PLW0603", "PLW2901", "PT003", "PT021", "PTH", "PYI024", "Q000", "Q004",
     "RET502", "RET503", "RET504", "RET505", "RET506", "RET508", "RUF005", "RUF010", "RUF012", "RUF015", "S101", "S104",

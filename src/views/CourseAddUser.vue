@@ -548,14 +548,14 @@ const submitUser = () => {
         role: data.role,
         sectionName
       }
-      alertScreenReader('success', 'assertive')
+      alertScreenReader('success', false, 'assertive')
       resetSearchState()
       resetForm()
       messages.additionSuccessMessage = true
       putFocusNextTick('success-message')
     },
     error => {
-      alertScreenReader('Error', 'assertive')
+      alertScreenReader('Error', false, 'assertive')
       messages.errorStatus = error || 'Request to add person failed'
       showUsersArea.value = true
       putFocusNextTick('add-user-btn')
