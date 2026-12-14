@@ -48,6 +48,7 @@ def register_routes(app):  # noqa: C901, PLR0915
     import ripley.api.config_controller
     import ripley.api.grade_distribution_controller
     import ripley.api.job_controller
+    import ripley.api.kaltura_controller
     import ripley.api.lti_controller
     import ripley.api.mailing_lists_controller
     import ripley.api.mailing_lists_message_controller
