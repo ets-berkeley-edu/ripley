@@ -114,6 +114,20 @@ INDEX_HTML = 'dist/static/index.html'
 
 JUNCTION_COMPARISON_CSV_BUCKET = 'csvs-from-junction'
 
+KALTURA_APP_TOKEN = None
+KALTURA_APP_TOKEN_ID = None
+# Lifetime, in seconds, of the Kaltura session. A value of zero produces a session that is already expired.
+KALTURA_EXPIRY = 3600
+# Base URL of Kaltura MediaSpace, without trailing slash. Used to build links to MediaSpace channels.
+KALTURA_MEDIA_SPACE_URL = 'https://____.mediaspace.kaltura.com'
+KALTURA_PARTNER_ID = '0000000'
+# IDs of Kaltura categories whose entries are exempt from recycling. IDs, not names, so that renaming a category has no effect.
+# Subcategories are not included. Category IDs differ between Kaltura partners.
+KALTURA_RETENTION_EXEMPT_CATEGORY_IDS = []
+# Optional. Narrows the retention metadata query to one profile; profile IDs differ between Kaltura partners. If unset, records are matched
+# by field name.
+KALTURA_RETENTION_METADATA_PROFILE_ID = None
+
 LDAP_HOST = 'ldap-test.berkeley.edu'
 LDAP_PORT = 636
 LDAP_BIND = 'mybind'
