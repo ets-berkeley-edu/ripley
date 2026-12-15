@@ -9,6 +9,7 @@ const CourseGradeExport = () => import('./views/CourseGradeExport.vue')
 const CreateCourseSite = () => import('./views/CreateCourseSite.vue')
 const CreateProjectSite = () => import('./views/CreateProjectSite.vue')
 const Error = () => import('./views/Error.vue')
+const KalturaRetentionStatus = () => import('./views/KalturaRetentionStatus.vue')
 const Login = () => import('./views/Login.vue')
 const MailingListCreate = () => import('./views/MailingListCreate.vue')
 const MailingListSelectCourse = () => import('./views/MailingListSelectCourse.vue')
@@ -28,7 +29,7 @@ import {isInIframe} from '@/utils'
 import {logOut} from '@/api/auth'
 import {type RipleyConfig, useContextStore} from '@/stores/context'
 
-const BaseView = () => import(isInIframe ? '@/layouts/lti/BaseLTI.vue' : '@/layouts/standalone/BaseStandalone.vue')
+const BaseView = isInIframe ? BaseLTI : BaseStandalone
 
 const routes:RouteRecordRaw[] = [
   {
@@ -60,6 +61,11 @@ const routes:RouteRecordRaw[] = [
         component: ArchivalStatus,
         name: 'Archival Status',
         path: '/archival_status'
+      },
+      {
+        component: KalturaRetentionStatus,
+        name: 'Kaltura Retention Status',
+        path: '/kaltura_retention_status'
       },
       {
         component: CourseAddUser,

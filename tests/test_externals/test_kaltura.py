@@ -533,7 +533,7 @@ class TestPublications:
 
     @pytest.fixture(autouse=True)
     def _media_space_url(self, app):
-        app.config['KALTURA_MEDIA_SPACE_URL'] = 'https://mediaspace.example.com'
+        app.config['KALTURA_MEDIASPACE_URL'] = 'https://mediaspace.example.com'
 
     def test_canvas_site(self):
         publications = kaltura._get_publications([self._category('Canvas>site>channels>1234')])
@@ -620,7 +620,7 @@ class TestPublications:
         assert kaltura._get_channel_url(5, name) == f'https://mediaspace.example.com/channel/{slug}/5'
 
     def test_channel_url_tolerates_trailing_slash_in_base_url(self, app):
-        app.config['KALTURA_MEDIA_SPACE_URL'] = 'https://mediaspace.example.com/'
+        app.config['KALTURA_MEDIASPACE_URL'] = 'https://mediaspace.example.com/'
         assert kaltura._get_channel_url(5, 'x') == 'https://mediaspace.example.com/channel/x/5'
 
     def test_get_publications_for_entries(self):

@@ -25,6 +25,7 @@ ENHANCEMENTS, OR MODIFICATIONS.
 from datetime import datetime, UTC
 
 from KalturaClient.exceptions import KalturaException
+import pytest
 import requests_mock
 from ripley.externals.kaltura import Kaltura
 from tests.util import register_canvas_uris
@@ -51,8 +52,8 @@ def _entry(**kwargs):
 class TestKalturaRetentionStatus:
 
     @staticmethod
-    def _api_get_retention_status(client, expected_status_code=200):
-        response = client.get('/api/kaltura/retention_status')
+    def _api_get_retention_status(client, query='', expected_status_code=200):
+        response = client.get(f'/api/kaltura/retention_status{query}')
         assert response.status_code == expected_status_code
         return response.json
 
@@ -91,8 +92,9 @@ class TestKalturaRetentionStatus:
         with requests_mock.Mocker() as m:
             self._login(app, fake_auth, m)
             response = self._api_get_retention_status(client)
-        assert len(response) == 1
-        item = response[0]
+        assert (response['total'], response['offset'], response['limit']) == (1, 0, 50)
+        assert len(response['items']) == 1
+        item = response['items'][0]
         assert item['entryId'] == '0_abc'
         assert item['entryName'] == 'Chem 66 Lecture 5'
         assert item['status'] == 'toBeRecycled'
@@ -113,11 +115,11 @@ class TestKalturaRetentionStatus:
         assert uids_requested == [teacher_uid]
 
     def test_empty_feed(self, client, app, fake_auth, monkeypatch):
-        """Returns an empty list if the user has nothing to show."""
+        """Returns an empty page if the user has nothing to show."""
         self._stub_kaltura(monkeypatch, [])
         with requests_mock.Mocker() as m:
             self._login(app, fake_auth, m)
-            assert self._api_get_retention_status(client) == []
+            assert self._api_get_retention_status(client) == {'items': [], 'limit': 50, 'offset': 0, 'total': 0}
 
     def test_kaltura_failure(self, client, app, fake_auth, monkeypatch):
         """Reports a Kaltura failure without exposing its details."""
@@ -131,3 +133,74 @@ class TestKalturaRetentionStatus:
             response = self._api_get_retention_status(client, expected_status_code=500)
         assert 'Unable to retrieve your recordings' in response['message']
         assert 'Internal details' not in response['message']
+
+
+class TestKalturaRetentionStatusPaging:
+
+    @staticmethod
+    def _entries():
+        # Five entries which take action by successive days, earliest first.
+        return [
+            _entry(id=f'0_{n}', name=f'Entry {n}', lastPlayedAt=int(datetime(2022, 1, 10 + n, 12, tzinfo=UTC).timestamp()))
+            for n in range(5)
+        ]
+
+    def _get(self, client, app, fake_auth, monkeypatch, query):
+        TestKalturaRetentionStatus._stub_kaltura(monkeypatch, self._entries())
+        with requests_mock.Mocker() as m:
+            TestKalturaRetentionStatus._login(app, fake_auth, m)
+            return client.get(f'/api/kaltura/retention_status{query}')
+
+    def test_page_and_total(self, client, app, fake_auth, monkeypatch):
+        """Returns the requested page, and the total number of recordings."""
+        response = self._get(client, app, fake_auth, monkeypatch, '?offset=2&limit=2')
+        assert response.status_code == 200
+        assert [item['entryId'] for item in response.json['items']] == ['0_2', '0_3']
+        assert (response.json['total'], response.json['offset'], response.json['limit']) == (5, 2, 2)
+
+    def test_last_page_may_be_short(self, client, app, fake_auth, monkeypatch):
+        """Returns what remains of the list."""
+        response = self._get(client, app, fake_auth, monkeypatch, '?offset=4&limit=2')
+        assert [item['entryId'] for item in response.json['items']] == ['0_4']
+
+    def test_default_sort_is_by_date_earliest_first(self, client, app, fake_auth, monkeypatch):
+        """Sorts by the date to take action by, ascending, unless told otherwise."""
+        response = self._get(client, app, fake_auth, monkeypatch, '')
+        assert [item['entryId'] for item in response.json['items']] == ['0_0', '0_1', '0_2', '0_3', '0_4']
+
+    def test_sort_descending(self, client, app, fake_auth, monkeypatch):
+        """Sorts the whole list before taking the page."""
+        response = self._get(client, app, fake_auth, monkeypatch, '?sort=takeActionBy&direction=desc&limit=2')
+        assert [item['entryId'] for item in response.json['items']] == ['0_4', '0_3']
+
+    def test_sort_by_status(self, client, app, fake_auth, monkeypatch):
+        """Accepts sorting by status."""
+        response = self._get(client, app, fake_auth, monkeypatch, '?sort=status&direction=desc')
+        assert response.status_code == 200
+        assert len(response.json['items']) == 5
+
+    def test_largest_page_allowed(self, client, app, fake_auth, monkeypatch):
+        """Allows pages up to 100."""
+        assert self._get(client, app, fake_auth, monkeypatch, '?limit=100').status_code == 200
+
+    @pytest.mark.parametrize('query', [
+        '?offset=-1',
+        '?offset=abc',
+        '?offset=1.5',
+        '?limit=0',
+        '?limit=101',
+        '?limit=abc',
+        '?sort=name',
+        '?sort=',
+        '?direction=up',
+    ])
+    def test_invalid_parameters(self, client, app, fake_auth, monkeypatch, query):
+        """Rejects invalid parameters with a clear message."""
+        response = self._get(client, app, fake_auth, monkeypatch, query)
+        assert response.status_code == 400
+        assert response.json['message']
+
+    def test_invalid_parameter_message_names_the_parameter(self, client, app, fake_auth, monkeypatch):
+        """Says which parameter is wrong."""
+        assert "'limit'" in self._get(client, app, fake_auth, monkeypatch, '?limit=500').json['message']
+        assert "'sort'" in self._get(client, app, fake_auth, monkeypatch, '?sort=bogus').json['message']

@@ -23,6 +23,7 @@ SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED HEREUNDER IS PROVIDED
 ENHANCEMENTS, OR MODIFICATIONS.
 """
 from datetime import datetime, timedelta, UTC
+from functools import cmp_to_key
 
 from dateutil.relativedelta import relativedelta
 from flask import current_app as app
@@ -37,39 +38,88 @@ from ripley.lib.util import default_timezone
 TAKE_ACTION_PERIOD = relativedelta(months=6)
 
 CACHE_EXPIRES_IN_SECONDS = 3600
+DEFAULT_PAGE_SIZE = 50
+MAX_PAGE_SIZE = 100
+SORT_KEYS = ['takeActionBy', 'status']
 STATUS_IN_RECYCLE_BIN = 'inRecycleBin'
 STATUS_TO_BE_RECYCLED = 'toBeRecycled'
 STATUS_ORDER = [STATUS_IN_RECYCLE_BIN, STATUS_TO_BE_RECYCLED]
 
 
-def get_kaltura_retention_feed(uid):
-    """Return the user's Kaltura recordings which are in the recycle bin or are due to be recycled, with where each is published."""
+def get_kaltura_retention_feed(uid, offset=0, limit=DEFAULT_PAGE_SIZE, sort_key='takeActionBy', descending=False):
+    """Return one page of the user's Kaltura recordings which are in the recycle bin or due to be recycled, with the total number of them.
+
+    Items are ordered by the sort key, which is 'takeActionBy' (the date to take action by) or 'status'. Whichever key is
+    used, items with no date come after those with one when sorting by date, and ties are broken by the other key and then by
+    name. Where each recording in the page is published is looked up for the page only.
+    """
     kaltura = Kaltura()
+    items = _sort_items(_get_listed_items(kaltura, uid), sort_key, descending)
+    page = items[offset:offset + limit]
+    publications_by_entry_id = _add_canvas_site_names(kaltura.get_publications_for_entries([item['entryId'] for item in page]))
+    return {
+        'items': [{**item, 'publications': publications_by_entry_id.get(item['entryId'], [])} for item in page],
+        'limit': limit,
+        'offset': offset,
+        'total': len(items),
+    }
+
+
+def _get_listed_items(kaltura, uid):
+    # Working out which of a user's recordings are listed means examining all of them, so the result is kept while the user pages
+    # through it. Redis keeps a value with no expiry forever, so a lifetime of zero (or none) must mean no caching, never an
+    # everlasting cache.
+    cache_seconds = app.config['KALTURA_RETENTION_FEED_CACHE_SECONDS']
+    if not cache_seconds:
+        return _build_listed_items(kaltura, uid)
+    cache_key = f'kaltura_retention_feed_{uid}'
+    cached = fetch_cached_dict_object(cache_key)
+    if cached is not None:
+        return cached['items']
+    items = _build_listed_items(kaltura, uid)
+    cache_dict_object(cache_key, {'items': items}, cache_seconds)
+    return items
+
+
+def _build_listed_items(kaltura, uid):
     group_ids = kaltura.get_group_ids_for_user(uid)
     entries = [e for e in kaltura.get_entries_for_user(uid, group_ids) if e['isInRecycleBin'] or e['isToBeRecycled']]
-    publications_by_entry_id = _add_canvas_site_names(kaltura.get_publications_for_entries([e['id'] for e in entries]))
     recycle_bin_retention_days = _get_recycle_bin_retention_days(kaltura) if any(e['isInRecycleBin'] for e in entries) else None
-
-    feed = []
+    items = []
     for entry in entries:
         status = STATUS_IN_RECYCLE_BIN if entry['isInRecycleBin'] else STATUS_TO_BE_RECYCLED
-        roles = _get_roles(entry, uid, group_ids)
-        take_action_by = _get_take_action_by(entry, status, recycle_bin_retention_days)
-        feed.append({
+        items.append({
             'entryId': entry['id'],
             'entryName': entry['name'],
-            'publications': publications_by_entry_id.get(entry['id'], []),
-            'roles': roles,
+            'roles': _get_roles(entry, uid, group_ids),
             'status': status,
-            'takeActionBy': take_action_by,
+            'takeActionBy': _get_take_action_by(entry, status, recycle_bin_retention_days),
         })
-    feed.sort(key=lambda item: (
-        STATUS_ORDER.index(item['status']),
-        item['takeActionBy'] or '9999-99-99',
-        item['entryName'].lower(),
-        item['entryId'],
-    ))
-    return feed
+    return items
+
+
+def _sort_items(items, sort_key, descending):
+    direction = -1 if descending else 1
+
+    def compare_dates(a, b, date_direction):
+        # Items with no date follow those with one, whichever way the dates are sorted.
+        if a['takeActionBy'] is None or b['takeActionBy'] is None:
+            return (a['takeActionBy'] is None) - (b['takeActionBy'] is None)
+        return date_direction * ((a['takeActionBy'] > b['takeActionBy']) - (a['takeActionBy'] < b['takeActionBy']))
+
+    def compare_names(a, b):
+        a_name, b_name = (a['entryName'].lower(), a['entryId']), (b['entryName'].lower(), b['entryId'])
+        return (a_name > b_name) - (a_name < b_name)
+
+    def compare_statuses(a, b, status_direction):
+        return status_direction * (STATUS_ORDER.index(a['status']) - STATUS_ORDER.index(b['status']))
+
+    def compare(a, b):
+        if sort_key == 'status':
+            return compare_statuses(a, b, direction) or compare_dates(a, b, 1) or compare_names(a, b)
+        return compare_dates(a, b, direction) or compare_statuses(a, b, 1) or compare_names(a, b)
+
+    return sorted(items, key=cmp_to_key(compare))
 
 
 def _get_roles(entry, uid, group_ids):
