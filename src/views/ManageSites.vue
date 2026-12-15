@@ -233,6 +233,13 @@ onMounted(() => {
           isAvailable: true,
           label: 'View Course Retention Status',
           path: '/archival_status'
+        },
+        {
+          header: 'View Kaltura retention status and scheduled recycling',
+          id: 'view-kaltura-retention-status',
+          isAvailable: true,
+          label: 'View Kaltura Retention Status',
+          path: '/kaltura_retention_status'
         }
       ]
       if (!canCreateCourseSite && !canCreateProjectSite) {

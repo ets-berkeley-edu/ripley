@@ -119,11 +119,15 @@ KALTURA_APP_TOKEN_ID = None
 # Lifetime, in seconds, of the Kaltura session. A value of zero produces a session that is already expired.
 KALTURA_EXPIRY = 3600
 # Base URL of Kaltura MediaSpace, without trailing slash. Used to build links to MediaSpace channels.
-KALTURA_MEDIA_SPACE_URL = 'https://____.mediaspace.kaltura.com'
+KALTURA_MEDIASPACE_URL = 'https://____.mediaspace.kaltura.com'
 KALTURA_PARTNER_ID = '0000000'
 # IDs of Kaltura categories whose entries are exempt from recycling. IDs, not names, so that renaming a category has no effect.
 # Subcategories are not included. Category IDs differ between Kaltura partners.
 KALTURA_RETENTION_EXEMPT_CATEGORY_IDS = []
+# Seconds for which a user's list of recordings is kept, so that paging through and re-sorting it need not examine all of the
+# user's recordings in Kaltura each time. A longer time means that exempting or restoring a recording takes longer to show. Zero
+# disables the cache.
+KALTURA_RETENTION_FEED_CACHE_SECONDS = 600
 # Optional. Narrows the retention metadata query to one profile; profile IDs differ between Kaltura partners. If unset, records are matched
 # by field name.
 KALTURA_RETENTION_METADATA_PROFILE_ID = None

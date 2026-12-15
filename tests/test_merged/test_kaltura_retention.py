@@ -29,9 +29,15 @@ from KalturaClient.exceptions import KalturaException
 from ripley.externals import canvas
 from ripley.externals.kaltura import Kaltura
 from ripley.merged.kaltura_retention import get_kaltura_retention_feed
+from ripley.merged import kaltura_retention
 import pytest
+from tests.util import override_config
 
 UID = '1234'
+
+
+def _feed(uid, **kwargs):
+    return get_kaltura_retention_feed(uid, **kwargs)['items']
 
 
 def _ts(year, month, day, hour=12):
@@ -65,6 +71,7 @@ def _channel(id_, name):
 def kaltura(monkeypatch):
     stub = SimpleNamespace(
         entries=[],
+        entries_requests=0,
         group_ids=[],
         publications={},
         publication_requests=[],
@@ -83,7 +90,11 @@ def kaltura(monkeypatch):
         return stub.retention_period
 
     monkeypatch.setattr(Kaltura, 'get_group_ids_for_user', lambda *_: stub.group_ids)
-    monkeypatch.setattr(Kaltura, 'get_entries_for_user', lambda *_: stub.entries)
+    def get_entries(self, uid, group_ids=None):
+        stub.entries_requests += 1
+        return stub.entries
+
+    monkeypatch.setattr(Kaltura, 'get_entries_for_user', get_entries)
     monkeypatch.setattr(Kaltura, 'get_publications_for_entries', get_publications)
     monkeypatch.setattr(Kaltura, 'get_recycle_bin_retention_period', get_retention_period)
     return stub
@@ -111,13 +122,14 @@ class TestKalturaRetentionFeed:
             _entry('0_binned', isInRecycleBin=True),
             _entry('0_due', isToBeRecycled=True),
         ]
-        feed = get_kaltura_retention_feed(UID)
+        feed = _feed(UID)
         assert {item['entryId'] for item in feed} == {'0_binned', '0_due'}
-        assert kaltura.publication_requests == [['0_binned', '0_due']]
+        assert len(kaltura.publication_requests) == 1
+        assert sorted(kaltura.publication_requests[0]) == ['0_binned', '0_due']
 
     def test_feed_item(self, app, kaltura, canvas_sites):
         kaltura.entries = [_entry('0_due', isToBeRecycled=True, name='Chem 66 Lecture 5', entitledUsersEdit='5678,1234')]
-        item = get_kaltura_retention_feed(UID)[0]
+        item = _feed(UID)[0]
         assert set(item) == {'entryId', 'entryName', 'publications', 'roles', 'status', 'takeActionBy'}
         assert item['entryId'] == '0_due'
         assert item['entryName'] == 'Chem 66 Lecture 5'
@@ -127,21 +139,44 @@ class TestKalturaRetentionFeed:
 
     def test_in_recycle_bin_takes_precedence_over_to_be_recycled(self, app, kaltura, canvas_sites):
         kaltura.entries = [_entry('0_both', isInRecycleBin=True, isToBeRecycled=True)]
-        assert get_kaltura_retention_feed(UID)[0]['status'] == 'inRecycleBin'
+        assert _feed(UID)[0]['status'] == 'inRecycleBin'
 
     def test_no_entries(self, app, kaltura, canvas_sites):
-        assert get_kaltura_retention_feed(UID) == []
+        assert _feed(UID) == []
 
-    def test_default_order_is_status_then_take_action_by_then_name(self, app, kaltura, canvas_sites):
+    def test_default_order_is_take_action_by_then_status_then_name(self, app, kaltura, canvas_sites):
+        kaltura.retention_period = 30
         kaltura.entries = [
             _entry('0_due_late', isToBeRecycled=True, lastPlayedAt=_ts(2022, 6, 10), name='B'),
             _entry('0_due_early', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 10), name='C'),
             _entry('0_due_same_a', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 10), name='a'),
             _entry('0_binned_later', isInRecycleBin=True, updatedAt=_ts(2026, 12, 5), name='Y'),
             _entry('0_binned_earlier', isInRecycleBin=True, updatedAt=_ts(2026, 12, 1), userId='9999', entitledUsersEdit=UID, name='Z'),
+            # Takes action by the same day as the two entries above it, as 30 days after 2025-12-11 is 2026-01-10.
+            _entry('0_binned_same_day', isInRecycleBin=True, updatedAt=_ts(2025, 12, 11), name='Zz'),
         ]
-        ids = [item['entryId'] for item in get_kaltura_retention_feed(UID)]
-        assert ids == ['0_binned_earlier', '0_binned_later', '0_due_same_a', '0_due_early', '0_due_late']
+        items = _feed(UID)
+        assert [item['entryId'] for item in items] == [
+            '0_binned_same_day',  # Same date as the next two, so status decides, and in the recycle bin comes first.
+            '0_due_same_a',  # Same date and status as the next, so name decides.
+            '0_due_early',
+            '0_due_late',
+            '0_binned_earlier',
+            '0_binned_later',
+        ]
+        assert [item['takeActionBy'] for item in items] == ['2026-01-10'] * 3 + ['2026-06-10', '2026-12-31', '2027-01-04']
+
+    def test_undated_items_come_last(self, app, kaltura, canvas_sites):
+        # Without a retention period there is no date for entries in the recycle bin.
+        kaltura.retention_period = None
+        kaltura.entries = [
+            _entry('0_binned_a', isInRecycleBin=True, name='A'),
+            _entry('0_due', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 10), name='B'),
+            _entry('0_binned_c', isInRecycleBin=True, name='C'),
+        ]
+        items = _feed(UID)
+        assert [item['entryId'] for item in items] == ['0_due', '0_binned_a', '0_binned_c']
+        assert [item['takeActionBy'] for item in items] == ['2026-01-10', None, None]
 
 
 class TestRoles:
@@ -149,7 +184,7 @@ class TestRoles:
     @staticmethod
     def _roles(kaltura, **entry_kwargs):
         kaltura.entries = [_entry('0_a', isToBeRecycled=True, **entry_kwargs)]
-        return get_kaltura_retention_feed(UID)[0]['roles']
+        return _feed(UID)[0]['roles']
 
     def test_owner(self, app, kaltura, canvas_sites):
         assert self._roles(kaltura, userId=UID) == ['Owner']
@@ -184,7 +219,7 @@ class TestTakeActionBy:
     @staticmethod
     def _feed_item(kaltura, **entry_kwargs):
         kaltura.entries = [_entry('0_a', **entry_kwargs)]
-        return get_kaltura_retention_feed(UID)[0]
+        return _feed(UID)[0]
 
     def test_to_be_recycled_is_four_years_after_last_played(self, app, kaltura, canvas_sites):
         # Three and a half years unplayed puts an entry on the list, and the user then has six months.
@@ -238,7 +273,7 @@ class TestPublications:
         canvas_sites.names['1234'] = '  Chem 66 Fall 2025 '
         kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
         kaltura.publications = {'0_a': [_canvas_site(1234)]}
-        publication = get_kaltura_retention_feed(UID)[0]['publications'][0]
+        publication = _feed(UID)[0]['publications'][0]
         assert publication == {
             'canvasSiteId': '1234',
             'name': 'Chem 66 Fall 2025',
@@ -249,20 +284,20 @@ class TestPublications:
     def test_mediaspace_channel_is_unchanged(self, app, kaltura, canvas_sites):
         kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
         kaltura.publications = {'0_a': [_channel(5, 'Physics')]}
-        assert get_kaltura_retention_feed(UID)[0]['publications'] == [_channel(5, 'Physics')]
+        assert _feed(UID)[0]['publications'] == [_channel(5, 'Physics')]
         assert canvas_sites.requests == []
 
     def test_canvas_site_name_is_looked_up_once_per_site(self, app, kaltura, canvas_sites):
         canvas_sites.names.update({'1234': 'Chem 66', '5678': 'Chem 22'})
         kaltura.entries = [_entry('0_a', isToBeRecycled=True), _entry('0_b', isInRecycleBin=True)]
         kaltura.publications = {'0_a': [_canvas_site(1234), _canvas_site(5678)], '0_b': [_canvas_site(1234)]}
-        get_kaltura_retention_feed(UID)
+        _feed(UID)
         assert sorted(canvas_sites.requests) == ['1234', '5678']
 
     def test_unavailable_canvas_site_gets_a_fallback_name(self, app, kaltura, canvas_sites):
         kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
         kaltura.publications = {'0_a': [_canvas_site(999)]}
-        publication = get_kaltura_retention_feed(UID)[0]['publications'][0]
+        publication = _feed(UID)[0]['publications'][0]
         assert publication['name'] == 'Canvas site 999'
         assert publication['url'].endswith('/courses/999')
 
@@ -270,12 +305,217 @@ class TestPublications:
         canvas_sites.names['1234'] = 'Chem 66'
         kaltura.entries = [_entry('0_not_listed')]
         kaltura.publications = {'0_not_listed': [_canvas_site(1234)]}
-        get_kaltura_retention_feed(UID)
+        _feed(UID)
         assert canvas_sites.requests == []
 
     def test_publications_keep_their_order(self, app, kaltura, canvas_sites):
         canvas_sites.names.update({'3': 'Three', '20': 'Twenty'})
         kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
         kaltura.publications = {'0_a': [_canvas_site(3), _canvas_site(20), _channel(5, 'Alpha')]}
-        publications = get_kaltura_retention_feed(UID)[0]['publications']
+        publications = _feed(UID)[0]['publications']
         assert [p.get('name') for p in publications] == ['Three', 'Twenty', 'Alpha']
+
+
+class TestPagination:
+
+    @staticmethod
+    def _page(**kwargs):
+        return get_kaltura_retention_feed(UID, **kwargs)
+
+    @staticmethod
+    def _ids(page):
+        return [item['entryId'] for item in page['items']]
+
+    def test_first_page(self, app, kaltura, canvas_sites):
+        kaltura.entries = [_entry(f'0_{n:03}', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 1 + n), name=f'E{n:03}') for n in range(10)]
+        page = self._page(limit=4)
+        assert self._ids(page) == ['0_000', '0_001', '0_002', '0_003']
+        assert (page['total'], page['offset'], page['limit']) == (10, 0, 4)
+
+    def test_following_pages_continue_without_overlap_or_gaps(self, app, kaltura, canvas_sites):
+        kaltura.entries = [_entry(f'0_{n:03}', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 1 + n), name=f'E{n:03}') for n in range(10)]
+        pages = [self._page(offset=offset, limit=4) for offset in (0, 4, 8)]
+        assert [len(page['items']) for page in pages] == [4, 4, 2]
+        assert [i for page in pages for i in self._ids(page)] == [f'0_{n:03}' for n in range(10)]
+        assert {page['total'] for page in pages} == {10}
+
+    def test_offset_beyond_the_end_is_an_empty_page(self, app, kaltura, canvas_sites):
+        kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
+        page = self._page(offset=50, limit=50)
+        assert page['items'] == []
+        assert page['total'] == 1
+
+    def test_no_entries(self, app, kaltura, canvas_sites):
+        page = self._page()
+        assert (page['items'], page['total']) == ([], 0)
+
+    def test_default_page_size_is_fifty(self, app, kaltura, canvas_sites):
+        kaltura.entries = [_entry(f'0_{n:03}', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 1) + n, name=f'E{n:03}') for n in range(60)]
+        page = self._page()
+        assert (len(page['items']), page['total'], page['limit']) == (50, 60, 50)
+
+    def test_publications_are_looked_up_for_the_page_only(self, app, kaltura, canvas_sites):
+        canvas_sites.names.update({'1': 'On the page', '2': 'Not on the page'})
+        kaltura.entries = [
+            _entry('0_a', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 10), name='A'),
+            _entry('0_b', isToBeRecycled=True, lastPlayedAt=_ts(2022, 2, 10), name='B'),
+        ]
+        kaltura.publications = {'0_a': [_canvas_site(1)], '0_b': [_canvas_site(2)]}
+        page = self._page(limit=1)
+        assert kaltura.publication_requests == [['0_a']]
+        assert canvas_sites.requests == ['1']
+        assert page['items'][0]['publications'][0]['name'] == 'On the page'
+
+    def test_items_in_a_page_have_publications(self, app, kaltura, canvas_sites):
+        kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
+        kaltura.publications = {'0_a': [_channel(5, 'Physics')]}
+        assert self._page()['items'][0]['publications'] == [_channel(5, 'Physics')]
+
+
+class TestSorting:
+
+    @staticmethod
+    def _ids(**kwargs):
+        return [item['entryId'] for item in _feed(UID, **kwargs)]
+
+    @staticmethod
+    def _dated_entries(kaltura):
+        kaltura.retention_period = 30
+        kaltura.entries = [
+            _entry('0_a', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 10), name='Aa'),  # 2026-01-10
+            _entry('0_b', isToBeRecycled=True, lastPlayedAt=_ts(2022, 6, 10), name='Bb'),  # 2026-06-10
+            _entry('0_c', isInRecycleBin=True, updatedAt=_ts(2026, 12, 1), name='Cc'),  # 2026-12-31
+            _entry('0_e', isInRecycleBin=True, updatedAt=_ts(2025, 12, 11), name='Ee'),  # 2026-01-10
+        ]
+
+    def test_by_date_ascending_is_the_default(self, app, kaltura, canvas_sites):
+        self._dated_entries(kaltura)
+        assert self._ids() == ['0_e', '0_a', '0_b', '0_c']
+        assert self._ids(sort_key='takeActionBy') == ['0_e', '0_a', '0_b', '0_c']
+
+    def test_by_date_descending(self, app, kaltura, canvas_sites):
+        self._dated_entries(kaltura)
+        # Entries with the same date stay in status order, recycle bin first, whichever way the dates are sorted.
+        assert self._ids(descending=True) == ['0_c', '0_b', '0_e', '0_a']
+
+    def test_by_status_ascending(self, app, kaltura, canvas_sites):
+        self._dated_entries(kaltura)
+        assert self._ids(sort_key='status') == ['0_e', '0_c', '0_a', '0_b']
+
+    def test_by_status_descending(self, app, kaltura, canvas_sites):
+        self._dated_entries(kaltura)
+        assert self._ids(sort_key='status', descending=True) == ['0_a', '0_b', '0_e', '0_c']
+
+    @pytest.mark.parametrize('descending', [False, True])
+    def test_undated_entries_come_last_whichever_way_dates_are_sorted(self, app, kaltura, canvas_sites, descending):
+        kaltura.retention_period = None
+        kaltura.entries = [
+            _entry('0_binned_a', isInRecycleBin=True, name='A'),
+            _entry('0_due_early', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 10), name='B'),
+            _entry('0_due_late', isToBeRecycled=True, lastPlayedAt=_ts(2022, 6, 10), name='C'),
+            _entry('0_binned_d', isInRecycleBin=True, name='D'),
+        ]
+        expected_dated = ['0_due_late', '0_due_early'] if descending else ['0_due_early', '0_due_late']
+        assert self._ids(descending=descending) == expected_dated + ['0_binned_a', '0_binned_d']
+
+    def test_sorting_applies_before_the_page_is_taken(self, app, kaltura, canvas_sites):
+        self._dated_entries(kaltura)
+        page = get_kaltura_retention_feed(UID, limit=2, descending=True)
+        assert [item['entryId'] for item in page['items']] == ['0_c', '0_b']
+        page = get_kaltura_retention_feed(UID, offset=2, limit=2, descending=True)
+        assert [item['entryId'] for item in page['items']] == ['0_e', '0_a']
+
+
+class TestCaching:
+
+    @pytest.fixture
+    def cache(self, monkeypatch):
+        store = {}
+
+        def cache_dict_object(key, value, expire_seconds=None):
+            store[key] = value
+
+        monkeypatch.setattr(kaltura_retention, 'fetch_cached_dict_object', store.get)
+        monkeypatch.setattr(kaltura_retention, 'cache_dict_object', cache_dict_object)
+        return store
+
+    def test_listed_entries_are_worked_out_once_while_paging(self, app, kaltura, canvas_sites, cache):
+        kaltura.entries = [_entry(f'0_{n}', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 1 + n), name=f'E{n}') for n in range(5)]
+        first = get_kaltura_retention_feed(UID, limit=2)
+        second = get_kaltura_retention_feed(UID, offset=2, limit=2)
+        assert kaltura.entries_requests == 1
+        assert [i['entryId'] for i in first['items'] + second['items']] == ['0_0', '0_1', '0_2', '0_3']
+
+    def test_cached_feed_is_sorted_afresh_for_each_request(self, app, kaltura, canvas_sites, cache):
+        kaltura.entries = [_entry(f'0_{n}', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 1 + n), name=f'E{n}') for n in range(3)]
+        ascending = [i['entryId'] for i in _feed(UID)]
+        descending = [i['entryId'] for i in _feed(UID, descending=True)]
+        assert kaltura.entries_requests == 1
+        assert descending == list(reversed(ascending))
+
+    def test_publications_are_not_cached_with_the_feed(self, app, kaltura, canvas_sites, cache):
+        kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
+        _feed(UID)
+        cached = next(iter(cache.values()))['items']
+        assert 'publications' not in cached[0]
+        _feed(UID, offset=0)
+        assert kaltura.publication_requests == [['0_a'], ['0_a']]
+
+    def test_each_user_has_their_own_cached_feed(self, app, kaltura, canvas_sites, cache):
+        kaltura.entries = [_entry('0_a', isToBeRecycled=True, userId='1234')]
+        _feed('1234')
+        kaltura.entries = []
+        assert _feed('5678') == []
+        assert kaltura.entries_requests == 2
+        assert [item['entryId'] for item in _feed('1234')] == ['0_a']
+
+    def test_an_empty_feed_is_cached_too(self, app, kaltura, canvas_sites, cache):
+        _feed(UID)
+        _feed(UID)
+        assert kaltura.entries_requests == 1
+
+    def test_feed_is_worked_out_afresh_when_the_cache_is_empty(self, app, kaltura, canvas_sites, cache):
+        kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
+        _feed(UID)
+        cache.clear()
+        _feed(UID)
+        assert kaltura.entries_requests == 2
+
+    def test_cache_lifetime_defaults_to_ten_minutes(self, app):
+        assert app.config['KALTURA_RETENTION_FEED_CACHE_SECONDS'] == 600
+
+
+class TestCacheLifetimeConfig:
+
+    @pytest.fixture
+    def cache_calls(self, monkeypatch):
+        calls = SimpleNamespace(reads=[], writes=[])
+
+        def fetch_cached_dict_object(key):
+            calls.reads.append(key)
+
+        def cache_dict_object(key, value, expire_seconds=None):
+            calls.writes.append((key, expire_seconds))
+
+        monkeypatch.setattr(kaltura_retention, 'fetch_cached_dict_object', fetch_cached_dict_object)
+        monkeypatch.setattr(kaltura_retention, 'cache_dict_object', cache_dict_object)
+        return calls
+
+    def test_configured_lifetime_is_used(self, app, kaltura, canvas_sites, cache_calls):
+        kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
+        with override_config(app, 'KALTURA_RETENTION_FEED_CACHE_SECONDS', 7200):
+            _feed(UID)
+        assert cache_calls.writes == [(f'kaltura_retention_feed_{UID}', 7200)]
+
+    def test_default_lifetime_is_used_when_not_overridden(self, app, kaltura, canvas_sites, cache_calls):
+        _feed(UID)
+        assert cache_calls.writes == [(f'kaltura_retention_feed_{UID}', 600)]
+
+    @pytest.mark.parametrize('seconds', [0, None])
+    def test_zero_or_none_means_no_caching_rather_than_caching_forever(self, app, kaltura, canvas_sites, cache_calls, seconds):
+        kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
+        with override_config(app, 'KALTURA_RETENTION_FEED_CACHE_SECONDS', seconds):
+            _feed(UID)
+            _feed(UID)
+        assert (cache_calls.reads, cache_calls.writes) == ([], [])
+        assert kaltura.entries_requests == 2

@@ -54,6 +54,30 @@ export type JobSchedule = {
   value: object
 }
 
+export type KalturaPublication = {
+  canvasSiteId?: string,
+  channelId?: number,
+  name: string,
+  type: 'canvasSite' | 'mediaSpaceChannel',
+  url: string
+}
+
+export type KalturaRetentionStatusItem = {
+  entryId: string,
+  entryName: string,
+  publications: KalturaPublication[],
+  roles: string[],
+  status: 'inRecycleBin' | 'toBeRecycled',
+  takeActionBy: string | null
+}
+
+export type KalturaRetentionStatusPage = {
+  items: KalturaRetentionStatusItem[],
+  limit: number,
+  offset: number,
+  total: number
+}
+
 export type Section = {
   id: number,
   canvasSites: CanvasSite[],

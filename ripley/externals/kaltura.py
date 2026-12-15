@@ -338,7 +338,7 @@ def _get_publications(categories):
 # can alter the path, the name is reduced to letters, digits and hyphens.
 def _get_channel_url(channel_id, name):
     slug = re.sub(r'[^A-Za-z0-9]+', '-', name).strip('-') or 'channel'
-    return f"{app.config['KALTURA_MEDIA_SPACE_URL'].rstrip('/')}/channel/{slug}/{channel_id}"
+    return f"{app.config['KALTURA_MEDIASPACE_URL'].rstrip('/')}/channel/{slug}/{channel_id}"
 
 
 def _get_retention_exempt_category_ids():

@@ -33,9 +33,9 @@
               @change="suppressValidation = false"
               @update:search="text => courseSearchText = text"
             >
-              <template #item="{props, item}">
+              <template #item="{props: itemProps, item}">
                 <v-list-item
-                  v-bind="props"
+                  v-bind="itemProps"
                   class="py-0 my-0"
                   density="compact"
                   height="unset"
