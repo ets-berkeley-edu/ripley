@@ -22,8 +22,9 @@ SOFTWARE AND ACCOMPANYING DOCUMENTATION, IF ANY, PROVIDED HEREUNDER IS PROVIDED
 "AS IS". REGENTS HAS NO OBLIGATION TO PROVIDE MAINTENANCE, SUPPORT, UPDATES,
 ENHANCEMENTS, OR MODIFICATIONS.
 """
-from datetime import datetime, timedelta, UTC
+from datetime import date, datetime, timedelta, UTC
 from functools import cmp_to_key
+import re
 
 from dateutil.relativedelta import relativedelta
 from flask import current_app as app
@@ -85,6 +86,8 @@ def _build_listed_items(kaltura, uid):
     group_ids = kaltura.get_group_ids_for_user(uid)
     entries = [e for e in kaltura.get_entries_for_user(uid, group_ids) if e['isInRecycleBin'] or e['isToBeRecycled']]
     recycle_bin_retention_days = _get_recycle_bin_retention_days(kaltura) if any(e['isInRecycleBin'] for e in entries) else None
+    cutoff_date = _get_cutoff_date()
+    margin_days = _get_take_action_by_margin_days()
     items = []
     for entry in entries:
         status = STATUS_IN_RECYCLE_BIN if entry['isInRecycleBin'] else STATUS_TO_BE_RECYCLED
@@ -93,7 +96,7 @@ def _build_listed_items(kaltura, uid):
             'entryName': entry['name'],
             'roles': _get_roles(entry, uid, group_ids),
             'status': status,
-            'takeActionBy': _get_take_action_by(entry, status, recycle_bin_retention_days),
+            'takeActionBy': _get_take_action_by(entry, status, recycle_bin_retention_days, cutoff_date, margin_days),
         })
     return items
 
@@ -134,11 +137,41 @@ def _get_roles(entry, uid, group_ids):
     return roles
 
 
-def _get_take_action_by(entry, status, recycle_bin_retention_days):
+def _get_cutoff_date():
+    """Return the configured cutoff date, as an ISO date string, or None if there is none."""
+    cutoff = app.config['KALTURA_CUTOFF_DATE']
+    if not cutoff:
+        return None
+    # The date is compared as text with others in the same form, so only the exact form 'YYYY-MM-DD' will do, and it must be a real date.
+    if isinstance(cutoff, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', cutoff):
+        try:
+            date.fromisoformat(cutoff)
+            return cutoff
+        except ValueError:
+            pass
+    raise RuntimeError(f"KALTURA_CUTOFF_DATE must be a date of the form 'YYYY-MM-DD', not {cutoff!r}.")
+
+
+def _get_take_action_by_margin_days():
+    margin_days = app.config['KALTURA_TAKE_ACTION_BY_MARGIN_DAYS']
+    if margin_days is None:
+        return 0
+    if isinstance(margin_days, int) and not isinstance(margin_days, bool) and margin_days >= 0:
+        return margin_days
+    raise RuntimeError(f'KALTURA_TAKE_ACTION_BY_MARGIN_DAYS must be a whole number of days, 0 or more, not {margin_days!r}.')
+
+
+def _get_take_action_by(entry, status, recycle_bin_retention_days, cutoff_date=None, margin_days=0):
     """Return an ISO date in local time, or None if it cannot be determined."""
     if status == STATUS_TO_BE_RECYCLED:
         last_activity = datetime.fromtimestamp(entry['lastPlayedAt'] or entry['createdAt'], UTC)
-        return _to_local_date(last_activity + RETENTION_PERIOD + TAKE_ACTION_PERIOD)
+        take_action_by = _to_local_date(last_activity + RETENTION_PERIOD + TAKE_ACTION_PERIOD)
+        # A recording unplayed for longer than the retention period has a date already past, or no later than the cutoff
+        # date, on which Kaltura will begin to act. Users are shown a date a margin before the cutoff date. A recycled
+        # entry's date is never changed, as it is the date on which Kaltura will delete it.
+        if cutoff_date and take_action_by <= cutoff_date:
+            return (date.fromisoformat(cutoff_date) - timedelta(days=margin_days)).isoformat()
+        return take_action_by
     # Owners and co-editors see the same date. Only an owner can restore an entry, so for a co-editor the action is to notify the
     # owner. Kaltura does not report when an entry was recycled, but the last update of a recycled entry is that date.
     if recycle_bin_retention_days:

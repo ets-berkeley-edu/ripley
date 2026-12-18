@@ -116,6 +116,11 @@ JUNCTION_COMPARISON_CSV_BUCKET = 'csvs-from-junction'
 
 KALTURA_APP_TOKEN = None
 KALTURA_APP_TOKEN_ID = None
+# The date on which Kaltura will begin acting on recordings that have gone unplayed too long, as a string of the form
+# 'YYYY-MM-DD', or None for no effect. A recording due to be moved to the recycle bin whose date to take action by falls on or before
+# it is shown the cutoff date less KALTURA_TAKE_ACTION_BY_MARGIN_DAYS instead, as those dates would otherwise be in the past. Dates for
+# recordings already in the recycle bin are never changed.
+KALTURA_CUTOFF_DATE = None
 # Lifetime, in seconds, of the Kaltura session. A value of zero produces a session that is already expired.
 KALTURA_EXPIRY = 3600
 # Base URL of Kaltura MediaSpace, without trailing slash. Used to build links to MediaSpace channels.
@@ -131,6 +136,9 @@ KALTURA_RETENTION_FEED_CACHE_SECONDS = 600
 # Optional. Narrows the retention metadata query to one profile; profile IDs differ between Kaltura partners. If unset, records are matched
 # by field name.
 KALTURA_RETENTION_METADATA_PROFILE_ID = None
+# Whole days before KALTURA_CUTOFF_DATE that users are told to act, as a margin for them. With a cutoff date of 2027-01-19 and a margin
+# of 5, a recording whose date would fall on or before 2027-01-19 is shown 2027-01-14. Has no effect unless the cutoff date is set.
+KALTURA_TAKE_ACTION_BY_MARGIN_DAYS = 5
 
 LDAP_HOST = 'ldap-test.berkeley.edu'
 LDAP_PORT = 636
