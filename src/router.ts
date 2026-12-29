@@ -64,7 +64,7 @@ const routes:RouteRecordRaw[] = [
       },
       {
         component: KalturaRetentionStatus,
-        name: 'Kaltura Retention Status',
+        name: 'Kaltura Media Retention Status',
         path: '/kaltura_retention_status'
       },
       {

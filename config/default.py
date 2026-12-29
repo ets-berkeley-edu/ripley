@@ -116,11 +116,21 @@ JUNCTION_COMPARISON_CSV_BUCKET = 'csvs-from-junction'
 
 KALTURA_APP_TOKEN = None
 KALTURA_APP_TOKEN_ID = None
-# The date on which Kaltura will begin acting on recordings that have gone unplayed too long, as a string of the form
-# 'YYYY-MM-DD', or None for no effect. A recording due to be moved to the recycle bin whose date to take action by falls on or before
-# it is shown the cutoff date less KALTURA_TAKE_ACTION_BY_MARGIN_DAYS instead, as those dates would otherwise be in the past. Dates for
-# recordings already in the recycle bin are never changed.
-KALTURA_CUTOFF_DATE = None
+# Dates on which Kaltura will begin acting on recordings that have gone unplayed too long, each with a margin, in whole days, before it at
+# which users are told to act. A list of dicts, each with a date of the form 'YYYY-MM-DD' and, optionally, 'margin_days' (default 0):
+#     KALTURA_CUTOFF_DATES = [
+#         {'date': '2027-01-19', 'margin_days': 5},
+#         {'date': '2027-02-18', 'margin_days': 0},
+#     ]
+# A recording due to be moved to the recycle bin whose date to take action by falls on or before a cutoff date is shown the first cutoff
+# date on or after it, less that cutoff's margin. With the example, a date to take action by on or before 2027-01-19 is shown 2027-01-14,
+# one from 2027-01-20 to 2027-02-18 is shown 2027-02-18, and a later one is shown as calculated. The margins must not make a later cutoff
+# be shown before an earlier one. Dates for recordings already in the recycle bin are never changed. The default, an empty list, has no
+# effect.
+# REMINDER: cutoff dates are for the period in which Kaltura may still be conducting its own deletions, before the daily deletion of
+# recordings unplayed for four years begins. Once the last cutoff date has passed they no longer serve a purpose and should be removed,
+# from the local configs of every environment as well as here.
+KALTURA_CUTOFF_DATES = []
 # Lifetime, in seconds, of the Kaltura session. A value of zero produces a session that is already expired.
 KALTURA_EXPIRY = 3600
 # Base URL of Kaltura MediaSpace, without trailing slash. Used to build links to MediaSpace channels.
@@ -136,9 +146,6 @@ KALTURA_RETENTION_FEED_CACHE_SECONDS = 600
 # Optional. Narrows the retention metadata query to one profile; profile IDs differ between Kaltura partners. If unset, records are matched
 # by field name.
 KALTURA_RETENTION_METADATA_PROFILE_ID = None
-# Whole days before KALTURA_CUTOFF_DATE that users are told to act, as a margin for them. With a cutoff date of 2027-01-19 and a margin
-# of 5, a recording whose date would fall on or before 2027-01-19 is shown 2027-01-14. Has no effect unless the cutoff date is set.
-KALTURA_TAKE_ACTION_BY_MARGIN_DAYS = 5
 
 LDAP_HOST = 'ldap-test.berkeley.edu'
 LDAP_PORT = 636

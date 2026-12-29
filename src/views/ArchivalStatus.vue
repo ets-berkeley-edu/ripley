@@ -1,6 +1,6 @@
 <template>
   <div v-if="!contextStore.isLoading" class="mx-10 my-5">
-    <Header1 class="mb-4" text="View Course Retention Status" />
+    <Header1 class="mb-4" text="View bCourses Site Retention Status" />
     <p class="my-4">
       The <OutboundLink href="https://rtl.berkeley.edu/services-programs/bcourses/bcourses-course-retention-policy">bCourses Course Retention Policy</OutboundLink> applies to all users of bCourses. bCourses sites for academic courses are retained for seven years after the end of the Academic Year in which the course was offered. Project Sites are subject to removal from the system if they do not have user activity for three years.
       <b v-if="feed.length">The chart below displays which of your courses and project sites are scheduled for removal from bCourses in June 2028.</b>

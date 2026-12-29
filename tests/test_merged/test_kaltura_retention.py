@@ -42,12 +42,9 @@ def _feed(uid, **kwargs):
 
 
 @contextmanager
-def _cutoff(app, cutoff, margin_days):
-    """Set the date Kaltura begins to act, and the margin before it at which users are told to act."""
-    with (
-        override_config(app, 'KALTURA_CUTOFF_DATE', cutoff),
-        override_config(app, 'KALTURA_TAKE_ACTION_BY_MARGIN_DAYS', margin_days),
-    ):
+def _cutoffs(app, cutoffs):
+    """Set the dates on which Kaltura begins to act, each with the margin before it at which users are told to act."""
+    with override_config(app, 'KALTURA_CUTOFF_DATES', cutoffs):
         yield
 
 
@@ -278,111 +275,58 @@ class TestTakeActionBy:
         assert kaltura.retention_period_requests == 0
 
 
-class TestCutoffDate:
+CUSTOMER_CUTOFFS = [{'date': '2027-01-19', 'margin_days': 5}, {'date': '2027-02-18', 'margin_days': 0}]
 
-    @staticmethod
-    def _items(app, kaltura, cutoff, margin_days=0):
-        kaltura.retention_period = 30
-        kaltura.entries = [
-            _entry('0_long_overdue', isToBeRecycled=True, lastPlayedAt=_ts(2018, 1, 10), name='A'),  # Takes action by 2022-01-10.
-            _entry('0_due_2026_01', isToBeRecycled=True, lastPlayedAt=_ts(2022, 1, 10), name='B'),  # 2026-01-10
-            _entry('0_due_2027_06', isToBeRecycled=True, lastPlayedAt=_ts(2023, 6, 10), name='C'),  # 2027-06-10
-            _entry('0_binned', isInRecycleBin=True, updatedAt=_ts(2025, 12, 11), name='D'),  # 2026-01-10, the date it is deleted.
-        ]
-        with _cutoff(app, cutoff, margin_days):
-            return {item['entryId']: item for item in _feed(UID)}
+
+def _cutoff_dates(app, kaltura, cutoffs):
+    """Dates to take action by, with entries calculated to do so on the dates in their ids, and an entry already recycled."""
+    kaltura.retention_period = 30
+    kaltura.entries = [
+        _entry('0_2022_01_10', isToBeRecycled=True, lastPlayedAt=_ts(2018, 1, 10), name='Long overdue'),
+        _entry('0_2027_01_10', isToBeRecycled=True, lastPlayedAt=_ts(2023, 1, 10), name='A'),
+        _entry('0_2027_01_19', isToBeRecycled=True, lastPlayedAt=_ts(2023, 1, 19), name='B'),
+        _entry('0_2027_01_20', isToBeRecycled=True, lastPlayedAt=_ts(2023, 1, 20), name='C'),
+        _entry('0_2027_02_18', isToBeRecycled=True, lastPlayedAt=_ts(2023, 2, 18), name='D'),
+        _entry('0_2027_02_19', isToBeRecycled=True, lastPlayedAt=_ts(2023, 2, 19), name='E'),
+        _entry('0_2027_06_10', isToBeRecycled=True, lastPlayedAt=_ts(2023, 6, 10), name='F'),
+        _entry('0_never_played_2027_02_01', isToBeRecycled=True, lastPlayedAt=None, createdAt=_ts(2023, 2, 1), name='G'),
+        _entry('0_binned_2027_01_19', isInRecycleBin=True, updatedAt=_ts(2026, 12, 20), name='Binned'),
+    ]
+    with _cutoffs(app, cutoffs):
+        return {item['entryId']: item['takeActionBy'] for item in _feed(UID)}
+
+
+class TestCutoffDates:
 
     def test_no_effect_by_default(self, app, kaltura, canvas_sites):
-        assert app.config['KALTURA_CUTOFF_DATE'] is None
-        items = self._items(app, kaltura, None)
-        assert items['0_long_overdue']['takeActionBy'] == '2022-01-10'
-        assert items['0_due_2026_01']['takeActionBy'] == '2026-01-10'
+        assert app.config['KALTURA_CUTOFF_DATES'] == []
+        dates = _cutoff_dates(app, kaltura, app.config['KALTURA_CUTOFF_DATES'])
+        assert dates['0_2022_01_10'] == '2022-01-10'
+        assert dates['0_2027_02_18'] == '2027-02-18'
 
-    def test_earlier_dates_are_moved_forward(self, app, kaltura, canvas_sites):
-        items = self._items(app, kaltura, '2026-12-31')
-        assert items['0_long_overdue']['takeActionBy'] == '2026-12-31'
-        assert items['0_due_2026_01']['takeActionBy'] == '2026-12-31'
+    @pytest.mark.parametrize('cutoffs', [None, [], (), ''])
+    def test_none_or_empty_means_no_effect(self, app, kaltura, canvas_sites, cutoffs):
+        assert _cutoff_dates(app, kaltura, cutoffs)['0_2022_01_10'] == '2022-01-10'
 
-    def test_later_dates_are_left_alone(self, app, kaltura, canvas_sites):
-        assert self._items(app, kaltura, '2026-12-31')['0_due_2027_06']['takeActionBy'] == '2027-06-10'
+    def test_dates_before_a_cutoff_are_shown_its_margin_earlier(self, app, kaltura, canvas_sites):
+        dates = _cutoff_dates(app, kaltura, [{'date': '2027-01-19', 'margin_days': 5}])
+        assert dates['0_2022_01_10'] == '2027-01-14'
+        assert dates['0_2027_01_10'] == '2027-01-14'
 
-    def test_a_date_equal_to_the_cutoff_is_unchanged_without_a_margin(self, app, kaltura, canvas_sites):
-        assert self._items(app, kaltura, '2026-01-10')['0_due_2026_01']['takeActionBy'] == '2026-01-10'
+    def test_a_date_on_the_cutoff_day_is_shown_the_margin_earlier_too(self, app, kaltura, canvas_sites):
+        assert _cutoff_dates(app, kaltura, [{'date': '2027-01-19', 'margin_days': 5}])['0_2027_01_19'] == '2027-01-14'
 
-    def test_recycled_entries_are_never_changed(self, app, kaltura, canvas_sites):
-        # Their date is when Kaltura deletes them, which moving forward would misstate.
-        assert self._items(app, kaltura, '2030-01-01')['0_binned']['takeActionBy'] == '2026-01-10'
+    def test_dates_after_the_last_cutoff_are_unchanged(self, app, kaltura, canvas_sites):
+        dates = _cutoff_dates(app, kaltura, [{'date': '2027-01-19', 'margin_days': 5}])
+        assert dates['0_2027_01_20'] == '2027-01-20'
+        assert dates['0_2027_06_10'] == '2027-06-10'
 
-    @pytest.mark.parametrize('cutoff', [None, ''])
-    def test_none_or_empty_means_no_effect(self, app, kaltura, canvas_sites, cutoff):
-        assert self._items(app, kaltura, cutoff)['0_long_overdue']['takeActionBy'] == '2022-01-10'
-
-    @pytest.mark.parametrize('cutoff', [
-        'tomorrow',
-        '2026-1-1',
-        '2026-12-1',
-        '20261231',
-        '2026-13-01',  # No such month.
-        '2026-02-30',  # No such day.
-        ' 2026-12-31',
-        20261231,
-    ])
-    def test_invalid_values_are_rejected(self, app, kaltura, canvas_sites, cutoff):
-        with pytest.raises(RuntimeError, match='KALTURA_CUTOFF_DATE'):
-            self._items(app, kaltura, cutoff)
-
-    def test_items_moved_to_the_same_date_sort_by_status_then_name(self, app, kaltura, canvas_sites):
-        kaltura.retention_period = 30
-        kaltura.entries = [
-            _entry('0_b', isToBeRecycled=True, lastPlayedAt=_ts(2018, 1, 10), name='B'),
-            _entry('0_a', isToBeRecycled=True, lastPlayedAt=_ts(2019, 1, 10), name='A'),
-            _entry('0_binned', isInRecycleBin=True, updatedAt=_ts(2026, 12, 1), name='Z'),  # Deleted 2026-12-31.
-        ]
-        with _cutoff(app, '2026-12-31', 0):
-            items = _feed(UID)
-        assert [item['entryId'] for item in items] == ['0_binned', '0_a', '0_b']
-        assert {item['takeActionBy'] for item in items} == {'2026-12-31'}
-
-
-class TestTakeActionByMargin:
-
-    @staticmethod
-    def _dates(app, kaltura, cutoff='2027-01-19', margin_days=5):
-        """Take action by dates for entries calculated to take action by 2027-01-10, -18, -19 and -20, and one long ago, in 2022."""
-        kaltura.retention_period = 30
-        kaltura.entries = [
-            _entry(f'0_due_{day}', isToBeRecycled=True, lastPlayedAt=_ts(2023, 1, day), name=f'Entry {day}')
-            for day in (10, 18, 19, 20)
-        ] + [
-            _entry('0_overdue', isToBeRecycled=True, lastPlayedAt=_ts(2018, 1, 10), name='Overdue'),
-            _entry('0_binned', isInRecycleBin=True, updatedAt=_ts(2026, 12, 20), name='Binned'),  # Deleted 2027-01-19.
-        ]
-        with _cutoff(app, cutoff, margin_days):
-            return {item['entryId']: item['takeActionBy'] for item in _feed(UID)}
-
-    def test_dates_before_the_cutoff_are_shown_a_margin_earlier(self, app, kaltura, canvas_sites):
-        dates = self._dates(app, kaltura)
-        assert dates['0_overdue'] == '2027-01-14'
-        assert dates['0_due_10'] == '2027-01-14'
-        assert dates['0_due_18'] == '2027-01-14'
-
-    def test_a_date_on_the_cutoff_day_is_shown_a_margin_earlier_too(self, app, kaltura, canvas_sites):
-        assert self._dates(app, kaltura)['0_due_19'] == '2027-01-14'
-
-    def test_dates_after_the_cutoff_are_unchanged(self, app, kaltura, canvas_sites):
-        assert self._dates(app, kaltura)['0_due_20'] == '2027-01-20'
+    def test_margin_defaults_to_zero(self, app, kaltura, canvas_sites):
+        assert _cutoff_dates(app, kaltura, [{'date': '2027-01-19'}])['0_2027_01_10'] == '2027-01-19'
 
     def test_recycled_entries_are_never_changed(self, app, kaltura, canvas_sites):
-        assert self._dates(app, kaltura)['0_binned'] == '2027-01-19'
-
-    def test_margin_of_zero_shows_the_cutoff_itself(self, app, kaltura, canvas_sites):
-        assert self._dates(app, kaltura, margin_days=0)['0_due_10'] == '2027-01-19'
-
-    def test_none_means_no_margin(self, app, kaltura, canvas_sites):
-        assert self._dates(app, kaltura, margin_days=None)['0_due_10'] == '2027-01-19'
-
-    def test_margin_is_five_days_by_default(self, app):
-        assert app.config['KALTURA_TAKE_ACTION_BY_MARGIN_DAYS'] == 5
+        # Their date is when Kaltura deletes them, which moving would misstate.
+        assert _cutoff_dates(app, kaltura, CUSTOMER_CUTOFFS)['0_binned_2027_01_19'] == '2027-01-19'
 
     @pytest.mark.parametrize(('cutoff', 'margin_days', 'expected'), [
         ('2027-01-03', 5, '2026-12-29'),  # Across the new year.
@@ -391,29 +335,135 @@ class TestTakeActionByMargin:
         ('2027-01-19', 30, '2026-12-20'),
     ])
     def test_margin_crosses_month_and_year_boundaries(self, app, kaltura, canvas_sites, cutoff, margin_days, expected):
-        assert self._dates(app, kaltura, cutoff=cutoff, margin_days=margin_days)['0_overdue'] == expected
+        dates = _cutoff_dates(app, kaltura, [{'date': cutoff, 'margin_days': margin_days}])
+        assert dates['0_2022_01_10'] == expected
 
-    def test_no_effect_without_a_cutoff(self, app, kaltura, canvas_sites):
-        dates = self._dates(app, kaltura, cutoff=None, margin_days=5)
-        assert dates['0_due_10'] == '2027-01-10'
-        assert dates['0_due_20'] == '2027-01-20'
 
-    def test_items_shown_the_same_date_sort_by_status_then_name(self, app, kaltura, canvas_sites):
+class TestTwoCutoffDates:
+    """Entries unplayed since 2023-01-20 to 2023-02-18 are to take action by 2027-02-18, and older ones by 2027-01-14."""
+
+    def test_the_customers_cutoffs(self, app, kaltura, canvas_sites):
+        dates = _cutoff_dates(app, kaltura, CUSTOMER_CUTOFFS)
+        assert dates == {
+            '0_2022_01_10': '2027-01-14',  # Long overdue, so shown the first cutoff, less its margin.
+            '0_2027_01_10': '2027-01-14',
+            '0_2027_01_19': '2027-01-14',  # Last played 2023-01-19, the day before the window.
+            '0_2027_01_20': '2027-02-18',  # Last played 2023-01-20, the first day of the window.
+            '0_2027_02_18': '2027-02-18',  # Last played 2023-02-18, the last day of the window.
+            '0_2027_02_19': '2027-02-19',  # Last played 2023-02-19, the day after the window, so unchanged.
+            '0_2027_06_10': '2027-06-10',
+            '0_never_played_2027_02_01': '2027-02-18',  # Never played, so counted from when it was created.
+            '0_binned_2027_01_19': '2027-01-19',
+        }
+
+    def test_the_order_in_which_cutoffs_are_configured_is_not_significant(self, app, kaltura, canvas_sites):
+        assert _cutoff_dates(app, kaltura, list(reversed(CUSTOMER_CUTOFFS))) == _cutoff_dates(app, kaltura, CUSTOMER_CUTOFFS)
+
+    def test_each_cutoff_has_its_own_margin(self, app, kaltura, canvas_sites):
+        dates = _cutoff_dates(app, kaltura, [{'date': '2027-01-19', 'margin_days': 5}, {'date': '2027-02-18', 'margin_days': 3}])
+        assert dates['0_2027_01_10'] == '2027-01-14'
+        assert dates['0_2027_02_18'] == '2027-02-15'
+
+    def test_tuples_may_be_used_for_the_list(self, app, kaltura, canvas_sites):
+        assert _cutoff_dates(app, kaltura, tuple(CUSTOMER_CUTOFFS))['0_2027_01_20'] == '2027-02-18'
+
+    def test_only_the_later_cutoff_catches_everything_before_it(self, app, kaltura, canvas_sites):
+        # The start of the window is the day after the earlier cutoff, so without one the later cutoff also takes the older entries.
+        dates = _cutoff_dates(app, kaltura, [{'date': '2027-02-18'}])
+        assert dates['0_2022_01_10'] == '2027-02-18'
+        assert dates['0_2027_01_19'] == '2027-02-18'
+        assert dates['0_2027_02_19'] == '2027-02-19'
+
+    def test_entries_shown_the_same_date_sort_by_status_then_name(self, app, kaltura, canvas_sites):
         kaltura.retention_period = 30
         kaltura.entries = [
-            _entry('0_b', isToBeRecycled=True, lastPlayedAt=_ts(2018, 1, 10), name='B'),
-            _entry('0_a', isToBeRecycled=True, lastPlayedAt=_ts(2019, 1, 10), name='A'),
-            _entry('0_binned', isInRecycleBin=True, updatedAt=_ts(2026, 12, 15), name='Z'),  # Deleted 2027-01-14, the date shown.
+            _entry('0_b', isToBeRecycled=True, lastPlayedAt=_ts(2023, 2, 1), name='B'),
+            _entry('0_a', isToBeRecycled=True, lastPlayedAt=_ts(2023, 1, 25), name='A'),
+            _entry('0_binned', isInRecycleBin=True, updatedAt=_ts(2027, 1, 19), name='Z'),  # Deleted 2027-02-18.
         ]
-        with _cutoff(app, '2027-01-19', 5):
+        with _cutoffs(app, CUSTOMER_CUTOFFS):
             items = _feed(UID)
         assert [item['entryId'] for item in items] == ['0_binned', '0_a', '0_b']
-        assert {item['takeActionBy'] for item in items} == {'2027-01-14'}
+        assert {item['takeActionBy'] for item in items} == {'2027-02-18'}
 
-    @pytest.mark.parametrize('margin_days', [-1, 1.5, 'five', '5', True, False, [5]])
+
+class TestCutoffDatesConfig:
+
+    @staticmethod
+    def _feed_with(app, kaltura, cutoffs):
+        kaltura.entries = [_entry('0_a', isToBeRecycled=True)]
+        with _cutoffs(app, cutoffs):
+            return _feed(UID)
+
+    @pytest.mark.parametrize('cutoffs', [
+        '2027-01-19',
+        {'date': '2027-01-19'},
+        20270119,
+    ])
+    def test_must_be_a_list(self, app, kaltura, canvas_sites, cutoffs):
+        with pytest.raises(RuntimeError, match='KALTURA_CUTOFF_DATES must be a list'):
+            self._feed_with(app, kaltura, cutoffs)
+
+    @pytest.mark.parametrize('item', [
+        '2027-01-19',
+        ['2027-01-19'],
+        {},
+        {'margin_days': 5},
+        {'date': '2027-01-19', 'margin': 5},  # A misspelt key.
+        {'date': '2027-01-19', 'margin_days': 5, 'note': 'extra'},
+        None,
+    ])
+    def test_each_cutoff_must_be_a_dict_of_known_keys_with_a_date(self, app, kaltura, canvas_sites, item):
+        with pytest.raises(RuntimeError, match='must be a dict'):
+            self._feed_with(app, kaltura, [item])
+
+    @pytest.mark.parametrize('cutoff', [
+        'tomorrow',
+        '2027-1-19',
+        '2027-01-9',
+        '20270119',
+        '2027-13-01',  # No such month.
+        '2027-02-30',  # No such day.
+        ' 2027-01-19',
+        '',
+        20270119,
+        None,
+    ])
+    def test_invalid_dates_are_rejected(self, app, kaltura, canvas_sites, cutoff):
+        with pytest.raises(RuntimeError, match="'YYYY-MM-DD'"):
+            self._feed_with(app, kaltura, [{'date': cutoff}])
+
+    @pytest.mark.parametrize('margin_days', [-1, 1.5, 'five', '5', True, False, None, [5]])
     def test_invalid_margins_are_rejected(self, app, kaltura, canvas_sites, margin_days):
-        with pytest.raises(RuntimeError, match='KALTURA_TAKE_ACTION_BY_MARGIN_DAYS'):
-            self._dates(app, kaltura, margin_days=margin_days)
+        with pytest.raises(RuntimeError, match='margin_days'):
+            self._feed_with(app, kaltura, [{'date': '2027-01-19', 'margin_days': margin_days}])
+
+    def test_a_date_may_not_appear_twice(self, app, kaltura, canvas_sites):
+        with pytest.raises(RuntimeError, match='more than once'):
+            self._feed_with(app, kaltura, [{'date': '2027-01-19', 'margin_days': 5}, {'date': '2027-01-19', 'margin_days': 0}])
+
+    def test_a_later_cutoff_may_not_be_shown_before_an_earlier_one(self, app, kaltura, canvas_sites):
+        # 2027-02-18 less 40 days is 2027-01-09, which is before the 2027-01-19 of the first cutoff.
+        with pytest.raises(RuntimeError, match='must not show a later cutoff date before an earlier one'):
+            self._feed_with(app, kaltura, [{'date': '2027-01-19'}, {'date': '2027-02-18', 'margin_days': 40}])
+
+    def test_cutoffs_shown_the_same_date_are_allowed(self, app, kaltura, canvas_sites):
+        assert self._feed_with(app, kaltura, [{'date': '2027-01-19'}, {'date': '2027-02-18', 'margin_days': 30}])
+
+    def test_the_obsolete_cutoff_date_setting_is_rejected(self, app, kaltura, canvas_sites, monkeypatch):
+        monkeypatch.setitem(app.config, 'KALTURA_CUTOFF_DATE', '2027-01-19')
+        with pytest.raises(RuntimeError, match='obsolete'):
+            self._feed_with(app, kaltura, [])
+
+    def test_the_obsolete_margin_setting_is_rejected(self, app, kaltura, canvas_sites, monkeypatch):
+        monkeypatch.setitem(app.config, 'KALTURA_TAKE_ACTION_BY_MARGIN_DAYS', 5)
+        with pytest.raises(RuntimeError, match='obsolete'):
+            self._feed_with(app, kaltura, [])
+
+    def test_the_obsolete_settings_are_fine_when_unset(self, app, kaltura, canvas_sites, monkeypatch):
+        monkeypatch.setitem(app.config, 'KALTURA_CUTOFF_DATE', None)
+        monkeypatch.setitem(app.config, 'KALTURA_TAKE_ACTION_BY_MARGIN_DAYS', None)
+        assert self._feed_with(app, kaltura, CUSTOMER_CUTOFFS)
 
 
 class TestPublications:

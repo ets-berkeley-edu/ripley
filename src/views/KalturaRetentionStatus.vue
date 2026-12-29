@@ -1,6 +1,6 @@
 <template>
   <div v-if="!contextStore.isLoading" class="mx-10 my-5">
-    <Header1 class="mb-4" text="View Kaltura Retention Status" />
+    <Header1 class="mb-4" text="View Kaltura Media Retention Status" />
     <p class="my-4">
       The
       <OutboundLink
@@ -30,6 +30,13 @@
     </p>
     <p class="my-4">
       The list is updated on a daily basis and may inaccurately list media exempted or played in the previous 24 hours.
+      (Note also that if the 'Take action by' date is in the past, the media is in the process of being moved to the Recycle Bin.
+      For more info, see KB article "<OutboundLink
+        id="kaltura-retention-faq-link"
+        class="faq-link"
+        href="https://berkeley.service-now.com/kb/en?id=kb_article_view&sysparm_article=KB0015803"
+        text="Frequently Asked Questions about the Kaltura Media Retention Dashboard"
+      />".)
     </p>
     <div aria-live="polite">
       <v-alert
@@ -303,6 +310,10 @@ const toggleExpanded = (entryId: string) => {
 <style scoped lang="scss">
 .align-middle {
   vertical-align: middle;
+}
+// A link in the middle of a sentence is inline, so that the quotation marks around it stay with its first and last words when it wraps.
+.faq-link {
+  display: inline !important;
 }
 .link-button {
   color: rgb(var(--v-theme-primary));

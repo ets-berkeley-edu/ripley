@@ -34,7 +34,7 @@ from teena.test_utils import utils
 
 class ArchivalStatusPage(RipleyPages):
 
-    PAGE_HEADING = By.XPATH, '//h1[.="View Course Retention Status"]'
+    PAGE_HEADING = By.XPATH, '//h1[.="View bCourses Site Retention Status"]'
     NO_COURSES_MSG = By.ID, 'archival-status-no-courses'
     SITE_ID_LINKS = By.XPATH, '//*[starts-with(@id, "archival-status-site-id-")]'
 

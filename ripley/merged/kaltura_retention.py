@@ -86,8 +86,7 @@ def _build_listed_items(kaltura, uid):
     group_ids = kaltura.get_group_ids_for_user(uid)
     entries = [e for e in kaltura.get_entries_for_user(uid, group_ids) if e['isInRecycleBin'] or e['isToBeRecycled']]
     recycle_bin_retention_days = _get_recycle_bin_retention_days(kaltura) if any(e['isInRecycleBin'] for e in entries) else None
-    cutoff_date = _get_cutoff_date()
-    margin_days = _get_take_action_by_margin_days()
+    cutoffs = _get_cutoffs()
     items = []
     for entry in entries:
         status = STATUS_IN_RECYCLE_BIN if entry['isInRecycleBin'] else STATUS_TO_BE_RECYCLED
@@ -96,7 +95,7 @@ def _build_listed_items(kaltura, uid):
             'entryName': entry['name'],
             'roles': _get_roles(entry, uid, group_ids),
             'status': status,
-            'takeActionBy': _get_take_action_by(entry, status, recycle_bin_retention_days, cutoff_date, margin_days),
+            'takeActionBy': _get_take_action_by(entry, status, recycle_bin_retention_days, cutoffs),
         })
     return items
 
@@ -137,43 +136,71 @@ def _get_roles(entry, uid, group_ids):
     return roles
 
 
-def _get_cutoff_date():
-    """Return the configured cutoff date, as an ISO date string, or None if there is none."""
-    cutoff = app.config['KALTURA_CUTOFF_DATE']
-    if not cutoff:
-        return None
-    # The date is compared as text with others in the same form, so only the exact form 'YYYY-MM-DD' will do, and it must be a real date.
-    if isinstance(cutoff, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', cutoff):
+def _get_cutoffs():
+    """Return the configured cutoffs, earliest first, as pairs of ISO date strings: a cutoff date, and the date to show for it.
+
+    The date to show is the cutoff date less its margin. A cutoff is a date on which Kaltura begins to act, and the margin is how many
+    days before it that users are told to act.
+    """
+    # These settings were replaced, and ignoring them would quietly bring back dates that are already past.
+    if app.config.get('KALTURA_CUTOFF_DATE') or app.config.get('KALTURA_TAKE_ACTION_BY_MARGIN_DAYS') is not None:
+        raise RuntimeError(
+            'KALTURA_CUTOFF_DATE and KALTURA_TAKE_ACTION_BY_MARGIN_DAYS are obsolete; configure KALTURA_CUTOFF_DATES instead.',
+        )
+    configured = app.config['KALTURA_CUTOFF_DATES']
+    if not configured:
+        return []
+    items = configured if isinstance(configured, (list, tuple)) else None
+    if items is None:
+        raise RuntimeError(f'KALTURA_CUTOFF_DATES must be a list, not {configured!r}.')
+    shown_dates_by_cutoff = {}
+    for item in items:
+        cutoff, margin_days = _parse_cutoff(item)
+        if cutoff in shown_dates_by_cutoff:
+            raise RuntimeError(f'KALTURA_CUTOFF_DATES has the date {cutoff} more than once.')
+        shown_dates_by_cutoff[cutoff] = (date.fromisoformat(cutoff) - timedelta(days=margin_days)).isoformat()
+    cutoffs = sorted(shown_dates_by_cutoff.items())
+    shown_dates = [shown for _, shown in cutoffs]
+    if shown_dates != sorted(shown_dates):
+        raise RuntimeError(
+            f'KALTURA_CUTOFF_DATES must not show a later cutoff date before an earlier one: {cutoffs!r} are shown as {shown_dates!r}.',
+        )
+    return cutoffs
+
+
+def _parse_cutoff(item):
+    if not isinstance(item, dict) or 'date' not in item or set(item) - {'date', 'margin_days'}:
+        raise RuntimeError(f"Each of KALTURA_CUTOFF_DATES must be a dict with a 'date' and, optionally, 'margin_days', not {item!r}.")
+    cutoff = item['date']
+    # Dates are compared as text with others in the same form, so only the exact form 'YYYY-MM-DD' will do, and it must be a real date.
+    is_date = isinstance(cutoff, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', cutoff)
+    if is_date:
         try:
             date.fromisoformat(cutoff)
-            return cutoff
         except ValueError:
-            pass
-    raise RuntimeError(f"KALTURA_CUTOFF_DATE must be a date of the form 'YYYY-MM-DD', not {cutoff!r}.")
+            is_date = False
+    if not is_date:
+        raise RuntimeError(f"A date in KALTURA_CUTOFF_DATES must be of the form 'YYYY-MM-DD', not {cutoff!r}.")
+    margin_days = item.get('margin_days', 0)
+    if not isinstance(margin_days, int) or isinstance(margin_days, bool) or margin_days < 0:
+        raise RuntimeError(f'A margin_days in KALTURA_CUTOFF_DATES must be a whole number of days, 0 or more, not {margin_days!r}.')
+    return cutoff, margin_days
 
 
-def _get_take_action_by_margin_days():
-    margin_days = app.config['KALTURA_TAKE_ACTION_BY_MARGIN_DAYS']
-    if margin_days is None:
-        return 0
-    if isinstance(margin_days, int) and not isinstance(margin_days, bool) and margin_days >= 0:
-        return margin_days
-    raise RuntimeError(f'KALTURA_TAKE_ACTION_BY_MARGIN_DAYS must be a whole number of days, 0 or more, not {margin_days!r}.')
-
-
-def _get_take_action_by(entry, status, recycle_bin_retention_days, cutoff_date=None, margin_days=0):
+def _get_take_action_by(entry, status, recycle_bin_retention_days, cutoffs=()):
     """Return an ISO date in local time, or None if it cannot be determined."""
     if status == STATUS_TO_BE_RECYCLED:
         last_activity = datetime.fromtimestamp(entry['lastPlayedAt'] or entry['createdAt'], UTC)
         take_action_by = _to_local_date(last_activity + RETENTION_PERIOD + TAKE_ACTION_PERIOD)
-        # A recording unplayed for longer than the retention period has a date already past, or no later than the cutoff
-        # date, on which Kaltura will begin to act. Users are shown a date a margin before the cutoff date. A recycled
-        # entry's date is never changed, as it is the date on which Kaltura will delete it.
-        if cutoff_date and take_action_by <= cutoff_date:
-            return (date.fromisoformat(cutoff_date) - timedelta(days=margin_days)).isoformat()
+        # A recording unplayed for longer than the retention period has a date already past, or no later than a cutoff date, on which
+        # Kaltura will begin to act. Users are shown a date a margin before the first cutoff date that is not before the calculated
+        # date. A recycled entry's date is never changed, as it is the date on which Kaltura will delete it.
+        for cutoff, shown_date in cutoffs:
+            if take_action_by <= cutoff:
+                return shown_date
         return take_action_by
-    # Owners and co-editors see the same date. Only an owner can restore an entry, so for a co-editor the action is to notify the
-    # owner. Kaltura does not report when an entry was recycled, but the last update of a recycled entry is that date.
+    # Owners and co-editors see the same date. Only an owner can restore an entry, so for a co-editor the action is to notify the owner.
+    # Kaltura does not report when an entry was recycled, but the last update of a recycled entry is that date.
     if recycle_bin_retention_days:
         recycled_on = datetime.fromtimestamp(entry['updatedAt'], UTC)
         return _to_local_date(recycled_on + timedelta(days=recycle_bin_retention_days))
