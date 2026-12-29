@@ -1,6 +1,6 @@
 <template>
   <div v-if="!contextStore.isLoading" class="pt-3 px-4 px-sm-8 px-lg-16">
-    <Header1 class="mb-2" text="Create or Update bCourses Sites" />
+    <Header1 class="mb-2" text="Create or Manage bCourses Sites and Media" />
     <div aria-live="assertive" role="alert">
       <v-alert
         v-if="error"
@@ -228,17 +228,17 @@ onMounted(() => {
           path: '/manage_sites'
         },
         {
-          header: 'View course retention status and scheduled removals',
+          header: 'View bCourses site retention status and scheduled removals',
           id: 'view-retention-status',
           isAvailable: true,
-          label: 'View Course Retention Status',
+          label: 'View bCourses Site Retention Status',
           path: '/archival_status'
         },
         {
-          header: 'View Kaltura retention status and scheduled recycling',
+          header: 'View Kaltura media retention status and scheduled deletions',
           id: 'view-kaltura-retention-status',
           isAvailable: true,
-          label: 'View Kaltura Retention Status',
+          label: 'View Kaltura Media Retention Status',
           path: '/kaltura_retention_status'
         }
       ]
